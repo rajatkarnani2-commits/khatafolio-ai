@@ -12,40 +12,58 @@
     <!-- Header -->
     <header class="kf-header">
       <div class="kf-brand">
-        <div class="kf-logo" aria-hidden="true">₹</div>
-        <div>
+        <img class="kf-logo-img" src="assets/logo.svg" alt="KhataFolio Logo" onerror="this.onerror=null; this.src='logo.svg';" />
+        <div class="kf-brand-text">
           <h1 class="kf-title">KhataFolio AI</h1>
-          <p class="kf-subtitle">Multi-Client Portfolio &amp; Cash Ledger Agent</p>
+          <span class="kf-badge">AGENT</span>
         </div>
       </div>
       <div class="kf-header-actions">
         <button id="btn-undo" class="icon-btn" type="button" title="Undo Last Command" disabled>
           <span>↩️</span>
-          <span class="btn-label">Undo</span>
         </button>
-        <button id="btn-toggle-tts" class="icon-btn" type="button" title="Toggle Hindi/English Voice Readback">
+        <button id="btn-toggle-tts" class="icon-btn" type="button" title="Toggle Voice Readback">
           <span id="tts-icon">🔇</span>
         </button>
-        <button id="btn-toggle-lock" class="icon-btn" type="button" title="Toggle Lock Formula Cells (Sheet Protection)">
+        <button id="btn-toggle-lock" class="icon-btn" type="button" title="Toggle Lock Formula Cells">
           <span id="lock-icon">🔓</span>
-          <span id="lock-label" class="btn-label">Lock</span>
         </button>
-        <button id="btn-toggle-settings" class="icon-btn" type="button" aria-expanded="false" title="API Key &amp; Brokerage Settings">
+        <button id="btn-toggle-settings" class="icon-btn" type="button" aria-expanded="false" title="Settings (API Key &amp; Charges)">
           <span>⚙️</span>
         </button>
       </div>
     </header>
 
-    <!-- Status Strip -->
+    <!-- Status Strip (Row 1: Status only) -->
     <div class="kf-status-bar">
-      <span id="status-excel" class="status-pill status-warn">Connecting to Excel…</span>
-      <span id="status-key" class="status-pill status-warn">No API Key</span>
-      <button id="btn-open-csv" class="mini-pill-btn" type="button" title="Import Broker Contract Note CSV Locally">📄 CSV Import</button>
-      <button id="btn-settle-t1" class="mini-pill-btn" type="button" title="Settle all T+1 Unsettled Cash">✅ Settle T+1</button>
-      <select id="select-whatsapp-client" class="mini-select" title="Select client for WhatsApp Statement" aria-label="Select client for WhatsApp Statement">
-        <option value="">Client…</option>
-      </select>
-      <button id="btn-whatsapp" class="mini-pill-btn" type="button" title="Copy formatted WhatsApp Statement for selected client">📲 WhatsApp</button>
+      <div class="status-left">
+        <span id="status-excel" class="status-pill status-warn">Connecting to Excel…</span>
+      </div>
+      <div class="status-right">
+        <span id="status-key" class="status-pill status-warn">No API Key</span>
+      </div>
+    </div>
+
+    <!-- Actions Toolbar (Row 2: Dedicated quick tools, no overlap) -->
+    <div class="kf-toolbar">
+      <div class="toolbar-left">
+        <button id="btn-open-csv" class="tool-btn" type="button" title="Import Broker Contract Note CSV Locally">
+          <span>📄</span> CSV
+        </button>
+        <button id="btn-settle-t1" class="tool-btn" type="button" title="Settle all T+1 Unsettled Cash across clients">
+          <span>✅</span> Settle T+1
+        </button>
+      </div>
+      <div class="toolbar-right">
+        <div class="wa-input-group">
+          <select id="select-whatsapp-client" class="wa-select" title="Select client for WhatsApp statement" aria-label="Select client">
+            <option value="">Client…</option>
+          </select>
+          <button id="btn-whatsapp" class="wa-btn" type="button" title="Copy WhatsApp Statement to clipboard">
+            📲 Share
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- Collapsible API Key & Charges Settings Drawer -->

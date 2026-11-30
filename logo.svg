@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#064E3B"/>
+      <stop offset="50%" stop-color="#047857"/>
+      <stop offset="100%" stop-color="#065F46"/>
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FEF08A"/>
+      <stop offset="45%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="trendGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#6EE7B7" stop-opacity="0.8"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <!-- Modern App Icon Rounded Hexagon/Shield -->
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bgGrad)" stroke="#34D399" stroke-width="2.5" filter="url(#shadow)"/>
+
+  <!-- Bullish Chart Line Accent Behind Rupee -->
+  <path d="M22 92 L46 72 L68 82 L106 40" fill="none" stroke="url(#trendGrad)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="106" cy="40" r="4.5" fill="#6EE7B7"/>
+
+  <!-- Bold Indian Rupee Symbol with Polished Gold Finish -->
+  <text x="64" y="85" font-family="'Segoe UI', Roboto, 'Noto Sans', Arial, sans-serif" font-size="72" font-weight="900" fill="url(#goldGrad)" text-anchor="middle" filter="url(#shadow)">₹</text>
+
+  <!-- Financial AI Sparkle Star -->
+  <path d="M96 22 Q96 32 106 32 Q96 32 96 42 Q96 32 86 32 Q96 32 96 22 Z" fill="#FDE047"/>
+</svg>
