@@ -1,8 +1,8 @@
 "use strict";
 /* global Office, Excel */
 // ============================================================================
-// KhataFolio AI — Multi-Client Portfolio & Cash Ledger Agent
-// Zero-Server, Batched Office.js, Strict Zero-Leakage Gemini 3.5 Flash-Lite
+// KhataFolio AI — Multi-Client Cash & Stock Passbook Agent
+// Simplified, Lot-Aware Selling, Instant In-Memory Calculations
 // ============================================================================
 const STORAGE_KEY_GEMINI = "KHATAFOLIO_GEMINI_KEY";
 const STORAGE_KEY_SESSION_MODE = "KHATAFOLIO_SESSION_ONLY";
@@ -11,14 +11,12 @@ const STORAGE_KEY_CHARGES = "KHATAFOLIO_CHARGES";
 const STORAGE_KEY_TTS = "KHATAFOLIO_TTS_ENABLED";
 const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
 const MASTER_SHEET_NAME = "Master_Overview";
-const TAX_SHEET_NAME = "Tax_Summary";
 const ORDER_BOOK_SHEET_NAME = "Order_Book";
-const SYSTEM_SHEETS = new Set([MASTER_SHEET_NAME, TAX_SHEET_NAME, ORDER_BOOK_SHEET_NAME]);
+const SYSTEM_SHEETS = new Set([MASTER_SHEET_NAME, ORDER_BOOK_SHEET_NAME]);
 const BLOCK2_START_ROW = 5;
 const BLOCK2_MAX_ROWS = 21;
 const BLOCK3_HEADER_ROW = 27;
 const BLOCK3_START_ROW = 28;
-const LTCG_EXEMPTION_INR = 125000;
 const GREEN_FILL = "#C6EFCE";
 const GREEN_FONT = "#006100";
 const RED_FILL = "#FFC7CE";
@@ -27,11 +25,14 @@ const HEADER_FILL = "#0F5C43";
 const HEADER_FONT = "#FFFFFF";
 const SUBHEADER_FILL = "#E6F4EF";
 const SUBHEADER_FONT = "#0B3B2C";
-// In-memory Undo stack (stores deep-cloned snapshots of client states)
+// In-memory Undo stack
 const undoStack = [];
 let lastReferencedAsset = "";
 let isSyncingFromCode = false;
 let syncDebounceTimer = null;
+// Image attachment state
+let attachedImageBase64 = null;
+let attachedImageMime = null;
 const ASSET_ALIASES = {
     tamo: "TATA MOTORS",
     tatamotors: "TATA MOTORS",
@@ -183,7 +184,7 @@ function speakFeedback(text) {
         window.speechSynthesis.speak(utter);
     }
     catch {
-        // ignore speech errors
+        // ignore
     }
 }
 // ============================================================================
@@ -254,9 +255,6 @@ function sanitizeSheetName(name) {
 function isClientSheetName(name) {
     return !SYSTEM_SHEETS.has(name) && !name.startsWith("Statement_");
 }
-// ============================================================================
-// Date, Time & FIFO Holding Interval Helpers
-// ============================================================================
 function formatTimestamp(inputTime) {
     const now = new Date();
     const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -276,132 +274,80 @@ function formatTimestamp(inputTime) {
     const secs = String(now.getSeconds()).padStart(2, "0");
     return `${dd}-${mmm}-${yyyy} ${String(hours).padStart(2, "0")}:${mins}:${secs} ${ampm}`;
 }
-function parseDisplayDate(str) {
-    if (!str)
-        return null;
-    const d = new Date(str.replace(/-/g, " "));
-    return isNaN(d.getTime()) ? null : d;
-}
-function computeHoldingInterval(startStr, endStr) {
-    const start = parseDisplayDate(startStr);
-    const end = endStr ? parseDisplayDate(endStr) : new Date();
-    if (!start || !end)
-        return "0m";
-    let diffMs = Math.max(0, end.getTime() - start.getTime());
-    const days = Math.floor(diffMs / 86400000);
-    diffMs -= days * 86400000;
-    const hours = Math.floor(diffMs / 3600000);
-    diffMs -= hours * 3600000;
-    const mins = Math.floor(diffMs / 60000);
-    const parts = [];
-    if (days > 0)
-        parts.push(`${days}d`);
-    if (hours > 0)
-        parts.push(`${hours}h`);
-    parts.push(`${mins}m`);
-    return parts.join(" ");
-}
-/** Computes FIFO STCG (<365d) vs LTCG (>=365d) from a client's chronological audit log. */
-function computeFifoTaxForClient(state) {
-    const lotsByAsset = new Map();
-    let stcg = 0;
-    let ltcg = 0;
-    for (const log of state.logs) {
-        const asset = log.asset;
-        if (!asset || asset === "CASH")
-            continue;
-        if (!lotsByAsset.has(asset))
-            lotsByAsset.set(asset, []);
-        const lots = lotsByAsset.get(asset);
-        const dt = parseDisplayDate(log.exactDateTime) || new Date();
-        if (log.action === "BUY") {
-            lots.push({ qty: Number(log.qty) || 0, price: Number(log.price) || 0, date: dt });
-        }
-        else if (log.action === "SELL") {
-            let rem = Number(log.qty) || 0;
-            const sellPrice = Number(log.price) || 0;
-            while (rem > 0 && lots.length > 0) {
-                const lot = lots[0];
-                const take = Math.min(rem, lot.qty);
-                const gain = (sellPrice - lot.price) * take;
-                const heldDays = (dt.getTime() - lot.date.getTime()) / 86400000;
-                if (heldDays >= 365)
-                    ltcg += gain;
-                else
-                    stcg += gain;
-                lot.qty -= take;
-                rem -= take;
-                if (lot.qty <= 0)
-                    lots.shift();
-            }
-        }
-        else if (log.action === "DIVIDEND") {
-            stcg += log.cashInOut;
-        }
-    }
-    stcg = Math.round(stcg * 100) / 100;
-    ltcg = Math.round(ltcg * 100) / 100;
-    const ltcgTaxable = Math.max(0, Math.round((ltcg - LTCG_EXEMPTION_INR) * 100) / 100);
-    return {
-        client: state.sheetName,
-        stcg,
-        ltcg,
-        ltcgTaxable,
-        totalRealized: Math.round((stcg + ltcg) * 100) / 100,
-    };
-}
 // ============================================================================
-// Gemini 3.5 Flash-Lite Bilingual Parser (Zero Spreadsheet Data Leakage)
+// Multimodal Gemini 3.5 Flash-Lite Parser (Voice, Text & Image Screenshots)
 // ============================================================================
-async function parseCommandWithGemini(rawText, apiKey) {
-    const systemInstruction = `You are KhataFolio AI's strict JSON command parser for an Indian stock broker.
-You ONLY receive the user's raw chat command (English, Hindi, Devanagari, or Romanized Hinglish).
-Return a single valid JSON object matching one of these schemas:
+async function parseCommandWithGemini(rawText, apiKey, imageBase64, imageMime) {
+    const systemInstruction = `You are KhataFolio AI's smart JSON parser and Passbook Agent for an Indian stock broker.
+You parse chat commands, spoken Hindi/Hinglish/English trades, OR scanned screenshots/photos of Indian broker holdings.
 
-1. CREATE_CLIENTS:
+Return ONLY a single valid JSON object matching one of these:
+
+1. BUY (single or multi-client split):
+{
+  "operation": "BUY",
+  "asset": "Tata Motors",
+  "price": 250,
+  "timestamp": "10:30 AM",
+  "allocations": [{ "client": "Rajat", "qty": 100 }]
+}
+
+2. SELL (with optional lot buy-price awareness):
+If the user specifies which lot/purchase price is being sold (e.g. "Sold 100 Tata Motors bought at 250 at 320" or "Rajat sold earlier 250 lot at 300"):
+{
+  "operation": "SELL",
+  "asset": "Tata Motors",
+  "price": 320,
+  "fromBuyPrice": 250,
+  "timestamp": "02:15 PM",
+  "allocations": [{ "client": "Rajat", "qty": 100, "fromBuyPrice": 250 }]
+}
+If no lot is specified, fromBuyPrice is omitted and FIFO (oldest purchase first) is used.
+
+3. FUNDS_IN or FUNDS_OUT (Cash Deposits/Withdrawals):
+{ "operation": "FUNDS_IN" | "FUNDS_OUT", "client": "Rajat", "amount": 500000, "timestamp": "10:30 AM" }
+
+4. BATCH_HOLDINGS (from attached screenshot/photo OR bulk holdings list):
+{
+  "operation": "BATCH_HOLDINGS",
+  "client": "Rajat",
+  "holdings": [
+    { "asset": "TATA MOTORS", "qty": 100, "avgBuyPrice": 250 },
+    { "asset": "RELIANCE", "qty": 50, "avgBuyPrice": 2900 }
+  ]
+}
+
+5. CREATE_CLIENTS:
 { "operation": "CREATE_CLIENTS", "clients": ["Raj", "Rajat"] }
 
-2. FUNDS_IN or FUNDS_OUT:
-{ "operation": "FUNDS_IN" | "FUNDS_OUT", "client": "Rajat", "amount": 500000, "timestamp": "10:30 AM", "note": "optional" }
-
-3. BUY or SELL (single or multi-client bulk split):
-{ "operation": "BUY" | "SELL", "asset": "Tata Motors", "price": 780, "timestamp": "11:15 AM", "allocations": [{ "client": "Rajat", "qty": 300 }, { "client": "Krishna", "qty": 250 }] }
-
-4. DIVIDEND:
-{ "operation": "DIVIDEND", "asset": "ITC", "amountPerShare": 6.5, "totalAmount": 0, "client": "optional", "timestamp": "optional" }
-
-5. SPLIT or BONUS:
-{ "operation": "SPLIT" | "BONUS", "asset": "Tata Motors", "ratioNew": 2, "ratioOld": 1, "timestamp": "optional" }
-
-6. UPDATE_PRICE (single or batch multi-stock):
-{ "operation": "UPDATE_PRICE", "updates": [{ "asset": "Tata Motors", "price": 835 }, { "asset": "Reliance", "price": 2980 }] }
-
-7. SET_ALERT (Target / Stop Loss):
-{ "operation": "SET_ALERT", "client": "Rajat", "asset": "Tata Motors", "targetPrice": 900, "stopLossPrice": 740 }
-
-8. LIMIT_ORDER (pending order):
-{ "operation": "LIMIT_ORDER", "client": "Rajat", "side": "BUY" | "SELL", "asset": "TCS", "qty": 100, "price": 3900 }
-
-9. SETTLE_T1:
-{ "operation": "SETTLE_T1" }
-
-10. STATEMENT:
+6. STATEMENT:
 { "operation": "STATEMENT", "client": "Rajat" }
 
-11. QUERY:
-{ "operation": "QUERY", "queryType": "CASH_ABOVE" | "CLIENT_HOLDINGS" | "CLIENT_SUMMARY" | "ALL_CLIENTS" | "ASSET_HOLDERS", "threshold": 50000, "client": "optional", "asset": "optional" }
+7. QUERY:
+{ "operation": "QUERY", "queryType": "CASH_ABOVE" | "CLIENT_HOLDINGS" | "CLIENT_SUMMARY" | "ALL_CLIENTS", "threshold": 50000, "client": "optional" }
 
-CRITICAL HINGLISH RULES:
-- Distinguish quantity vs price accurately:
-  - "Aaj Rajat ne 210 shares at Rs 2 of Tata Motors kharide 10:30 baje" -> qty=210, price=2
-  - "Rajat ka 145 share 200 mein jo kharida 10:30 baje" -> qty=145, price=200
-- Normalize Indian time expressions ("10:30 baje", "subah 9:45", "shaam 3:15") into "10:30 AM" / "03:15 PM". Omit timestamp if not mentioned.`;
+CRITICAL RULES:
+- Distinguish quantity vs sell/buy price accurately (e.g. "Rajat sold 100 shares at 320" -> qty=100, price=320).
+- If the user mentions an earlier purchase price (e.g. "jo 250 me kharida tha", "bought at 250"), extract fromBuyPrice=250.
+- When an image is attached, extract stock name, quantity, and buy price into operation "BATCH_HOLDINGS".`;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const parts = [];
+    const promptText = rawText.trim() || (imageBase64 ? "Scan this portfolio image and extract all stock holdings, quantities, and buy prices into BATCH_HOLDINGS." : "");
+    parts.push({ text: promptText });
+    if (imageBase64 && imageMime) {
+        parts.push({
+            inlineData: {
+                mimeType: imageMime,
+                data: imageBase64,
+            },
+        });
+    }
     const response = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemInstruction }] },
-            contents: [{ role: "user", parts: [{ text: rawText }] }],
+            contents: [{ role: "user", parts }],
             generationConfig: {
                 responseMimeType: "application/json",
                 temperature: 0.1,
@@ -419,7 +365,7 @@ CRITICAL HINGLISH RULES:
     return JSON.parse(text);
 }
 // ============================================================================
-// Batched Office.js Workbook Read / Compute / Write Engine
+// Batched Office.js Passbook Engine (Simplified Cash & Inventory)
 // ============================================================================
 function parseNum(v) {
     if (typeof v === "number")
@@ -432,12 +378,10 @@ function buildEmptyClientState(sheetName) {
     return {
         sheetName,
         availableCash: 0,
-        unsettledT1Cash: 0,
         totalInvested: 0,
-        marketValue: 0,
-        unrealizedMargin: 0,
         realizedPnl: 0,
         overallNetPnl: 0,
+        totalSharesHeld: 0,
         lastActivity: "—",
         holdings: [],
         logs: [],
@@ -451,41 +395,44 @@ function cloneClientMap(map) {
     }
     return copy;
 }
+/** Reconstructs purchase lots from client's chronological audit log */
+function reconstructLotsForHolding(asset, logs) {
+    const lots = [];
+    for (const l of logs) {
+        if (l.asset !== asset)
+            continue;
+        const qty = Number(l.qty) || 0;
+        const price = Number(l.price) || 0;
+        if (l.action === "BUY" || l.action === "HOLDING_SCAN") {
+            lots.push({ qty, buyPrice: price, buyTime: l.exactDateTime });
+        }
+        else if (l.action === "SELL") {
+            let rem = qty;
+            while (rem > 0 && lots.length > 0) {
+                const lot = lots[0];
+                const take = Math.min(rem, lot.qty);
+                lot.qty -= take;
+                rem -= take;
+                if (lot.qty <= 0)
+                    lots.shift();
+            }
+        }
+    }
+    return lots.filter((lot) => lot.qty > 0);
+}
 function parseClientSheetValues(sheetName, values) {
     const state = buildEmptyClientState(sheetName);
     state.dirty = false;
     if (!values || values.length < 2)
         return state;
+    // Block 1: Rows 1-2 (Simplified Cash & Profit Position)
     const r2 = values[1] || [];
     state.availableCash = parseNum(r2[1]);
-    state.unsettledT1Cash = parseNum(r2[2]);
-    state.totalInvested = parseNum(r2[3]);
-    state.marketValue = parseNum(r2[4]);
-    state.unrealizedMargin = parseNum(r2[5]);
-    state.realizedPnl = parseNum(r2[6]);
-    state.overallNetPnl = parseNum(r2[7]);
-    for (let r = BLOCK2_START_ROW - 1; r < BLOCK2_START_ROW - 1 + BLOCK2_MAX_ROWS; r++) {
-        const row = values[r];
-        if (!row || !row[0])
-            continue;
-        const asset = String(row[0]).trim();
-        if (!asset)
-            continue;
-        state.holdings.push({
-            asset,
-            firstBuyTime: String(row[1] ?? ""),
-            holdingInterval: String(row[2] ?? ""),
-            totalBought: parseNum(row[3]),
-            soldQty: parseNum(row[4]),
-            leftoverShares: parseNum(row[5]),
-            avgBuyPrice: parseNum(row[6]),
-            livePrice: parseNum(row[7]),
-            marginText: String(row[8] ?? "₹0 (0.00%)"),
-            leftoverMarketValue: parseNum(row[9]),
-            targetPrice: row[10] === "" || row[10] === undefined ? "" : parseNum(row[10]),
-            stopLossPrice: row[11] === "" || row[11] === undefined ? "" : parseNum(row[11]),
-        });
-    }
+    state.totalInvested = parseNum(r2[2]);
+    state.realizedPnl = parseNum(r2[3]);
+    state.overallNetPnl = parseNum(r2[4]);
+    state.totalSharesHeld = parseNum(r2[5]);
+    // Block 3: Audit Log (read first so lots can be reconstructed accurately)
     for (let r = BLOCK3_START_ROW - 1; r < values.length; r++) {
         const row = values[r];
         if (!row || !row[0])
@@ -497,11 +444,38 @@ function parseClientSheetValues(sheetName, values) {
             qty: row[3] === "" ? "" : parseNum(row[3]),
             price: row[4] === "" ? "" : parseNum(row[4]),
             cashInOut: parseNum(row[5]),
-            t1Status: String(row[6] ?? ""),
-            leftoverShares: row[7] === "" ? "" : parseNum(row[7]),
-            runningCashBalance: parseNum(row[8]),
-            holdingTimeline: String(row[9] ?? ""),
-            detailedExplanation: String(row[10] ?? ""),
+            leftoverShares: row[6] === "" ? "" : parseNum(row[6]),
+            runningCashBalance: parseNum(row[7]),
+            holdingTimeline: String(row[8] ?? ""),
+            detailedExplanation: String(row[9] ?? ""),
+        });
+    }
+    // Block 2: Rows 5-25 (Simplified Stock Inventory)
+    for (let r = BLOCK2_START_ROW - 1; r < BLOCK2_START_ROW - 1 + BLOCK2_MAX_ROWS; r++) {
+        const row = values[r];
+        if (!row || !row[0])
+            continue;
+        const asset = String(row[0]).trim();
+        if (!asset)
+            continue;
+        const totalBought = parseNum(row[1]);
+        const soldQty = parseNum(row[2]);
+        const leftoverShares = parseNum(row[3]);
+        const avgBuyPrice = parseNum(row[4]);
+        const investedCostBasis = parseNum(row[5]);
+        const firstBuyTime = String(row[6] ?? "");
+        const lastTradeTime = String(row[7] ?? "");
+        const lots = reconstructLotsForHolding(asset, state.logs);
+        state.holdings.push({
+            asset,
+            totalBought,
+            soldQty,
+            leftoverShares,
+            avgBuyPrice,
+            investedCostBasis,
+            firstBuyTime,
+            lastTradeTime,
+            lots,
         });
     }
     if (state.logs.length > 0) {
@@ -510,30 +484,31 @@ function parseClientSheetValues(sheetName, values) {
     return state;
 }
 function recalculateClientSummary(state) {
-    let invested = 0;
-    let marketVal = 0;
+    let totalCost = 0;
+    let totalShares = 0;
     for (const h of state.holdings) {
         if (h.leftoverShares > 0) {
-            h.holdingInterval = computeHoldingInterval(h.firstBuyTime);
-            const cost = h.leftoverShares * h.avgBuyPrice;
-            const mkt = h.leftoverShares * h.livePrice;
-            const diff = mkt - cost;
-            const pct = cost > 0 ? (diff / cost) * 100 : 0;
-            const sign = diff >= 0 ? "+" : "-";
-            h.marginText = `${sign}${formatINR(Math.abs(diff))} (${diff >= 0 ? "+" : ""}${pct.toFixed(2)}%)`;
-            h.leftoverMarketValue = Math.round(mkt * 100) / 100;
-            invested += cost;
-            marketVal += mkt;
+            if (h.lots.length > 0) {
+                const sumCost = h.lots.reduce((acc, lot) => acc + lot.qty * lot.buyPrice, 0);
+                const sumQty = h.lots.reduce((acc, lot) => acc + lot.qty, 0);
+                h.leftoverShares = sumQty;
+                h.avgBuyPrice = sumQty > 0 ? Math.round((sumCost / sumQty) * 100) / 100 : h.avgBuyPrice;
+                h.investedCostBasis = Math.round(sumCost * 100) / 100;
+            }
+            else {
+                h.investedCostBasis = Math.round(h.leftoverShares * h.avgBuyPrice * 100) / 100;
+            }
+            totalCost += h.investedCostBasis;
+            totalShares += h.leftoverShares;
         }
         else {
-            h.marginText = "₹0 (0.00%)";
-            h.leftoverMarketValue = 0;
+            h.investedCostBasis = 0;
         }
     }
-    state.totalInvested = Math.round(invested * 100) / 100;
-    state.marketValue = Math.round(marketVal * 100) / 100;
-    state.unrealizedMargin = Math.round((marketVal - invested) * 100) / 100;
-    state.overallNetPnl = Math.round((state.unrealizedMargin + state.realizedPnl) * 100) / 100;
+    state.totalInvested = Math.round(totalCost * 100) / 100;
+    state.totalSharesHeld = totalShares;
+    // Net Account Position = Available Cash + Realized Profit
+    state.overallNetPnl = Math.round((state.availableCash + state.realizedPnl) * 100) / 100;
     state.dirty = true;
 }
 function styleRange(range, fillColor, fontColor, bold = true) {
@@ -544,27 +519,28 @@ function styleRange(range, fillColor, fontColor, bold = true) {
 function writeClientSheetBatched(sheet, state, supportsProtection, supportsAutofit, lockFormulas) {
     if (supportsProtection)
         sheet.protection.unprotect();
-    const r1 = sheet.getRange("A1:H1");
+    // Block 1: Simplified Cash & Account Position (Rows 1-2)
+    const r1 = sheet.getRange("A1:F1");
     r1.values = [[
-            "Client", "Available Cash (₹)", "Unsettled T+1 Proceeds (₹)", "Total Invested (₹)",
-            "Market Value (₹)", "Unrealized Margin (₹)", "Realized P&L (₹)", "Overall Net P&L (₹)",
+            "Client", "Available Cash Balance (₹)", "Total Invested Cost (₹)",
+            "Realized Profit / Loss (₹)", "Net Account Position (₹)", "Total Shares Held",
         ]];
     styleRange(r1, HEADER_FILL, HEADER_FONT, true);
-    const r2 = sheet.getRange("A2:H2");
+    const r2 = sheet.getRange("A2:F2");
     r2.values = [[
-            sanitizeCellText(state.sheetName), state.availableCash, state.unsettledT1Cash,
-            state.totalInvested, state.marketValue, state.unrealizedMargin, state.realizedPnl, state.overallNetPnl,
+            sanitizeCellText(state.sheetName), state.availableCash,
+            state.totalInvested, state.realizedPnl, state.overallNetPnl, state.totalSharesHeld,
         ]];
-    r2.numberFormat = [["@", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00"]];
+    r2.numberFormat = [["@", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "#,##0"]];
     styleRange(sheet.getRange("B2"), state.availableCash < 0 ? RED_FILL : GREEN_FILL, state.availableCash < 0 ? RED_FONT : GREEN_FONT);
-    styleRange(sheet.getRange("F2"), state.unrealizedMargin >= 0 ? GREEN_FILL : RED_FILL, state.unrealizedMargin >= 0 ? GREEN_FONT : RED_FONT);
-    styleRange(sheet.getRange("G2"), state.realizedPnl >= 0 ? GREEN_FILL : RED_FILL, state.realizedPnl >= 0 ? GREEN_FONT : RED_FONT);
-    styleRange(sheet.getRange("H2"), state.overallNetPnl >= 0 ? GREEN_FILL : RED_FILL, state.overallNetPnl >= 0 ? GREEN_FONT : RED_FONT);
-    const r4 = sheet.getRange("A4:L4");
+    styleRange(sheet.getRange("D2"), state.realizedPnl >= 0 ? GREEN_FILL : RED_FILL, state.realizedPnl >= 0 ? GREEN_FONT : RED_FONT);
+    styleRange(sheet.getRange("E2"), state.overallNetPnl >= 0 ? GREEN_FILL : RED_FILL, state.overallNetPnl >= 0 ? GREEN_FONT : RED_FONT);
+    // Block 2: Simplified Stock Inventory (Rows 4-25)
+    // Removed live price, margins, market values, target, stop loss
+    const r4 = sheet.getRange("A4:H4");
     r4.values = [[
-            "Share / Asset", "First Buy Date & Time", "Holding Interval", "Total Bought", "Sold Qty",
-            "Leftover Shares", "Avg Buy Price (₹)", "Live Price (₹)", "Price Margin (₹ & %)",
-            "Leftover Market Value (₹)", "Target (₹)", "Stop Loss (₹)",
+            "Share / Asset", "Total Bought Qty", "Sold Qty", "Holding / Leftover Qty",
+            "Avg Buy Price (₹)", "Invested Cost Basis (₹)", "First Purchased", "Last Traded",
         ]];
     styleRange(r4, SUBHEADER_FILL, SUBHEADER_FONT, true);
     const b2Rows = [];
@@ -572,41 +548,36 @@ function writeClientSheetBatched(sheet, state, supportsProtection, supportsAutof
         const h = state.holdings[i];
         if (h) {
             b2Rows.push([
-                sanitizeCellText(h.asset), sanitizeCellText(h.firstBuyTime), sanitizeCellText(h.holdingInterval),
-                h.totalBought, h.soldQty, h.leftoverShares, h.avgBuyPrice, h.livePrice,
-                sanitizeCellText(h.marginText), h.leftoverMarketValue, h.targetPrice, h.stopLossPrice,
+                sanitizeCellText(h.asset), h.totalBought, h.soldQty, h.leftoverShares,
+                h.avgBuyPrice, h.investedCostBasis, sanitizeCellText(h.firstBuyTime), sanitizeCellText(h.lastTradeTime),
             ]);
         }
         else {
-            b2Rows.push(["", "", "", "", "", "", "", "", "", "", "", ""]);
+            b2Rows.push(["", "", "", "", "", "", "", ""]);
         }
     }
-    sheet.getRange(`A${BLOCK2_START_ROW}:L${BLOCK2_START_ROW + BLOCK2_MAX_ROWS - 1}`).values = b2Rows;
-    for (let i = 0; i < state.holdings.length && i < BLOCK2_MAX_ROWS; i++) {
-        const h = state.holdings[i];
-        const rowIdx = BLOCK2_START_ROW + i;
-        const isPos = h.livePrice >= h.avgBuyPrice;
-        styleRange(sheet.getRange(`I${rowIdx}`), isPos ? GREEN_FILL : RED_FILL, isPos ? GREEN_FONT : RED_FONT);
-        if (typeof h.targetPrice === "number" && h.livePrice >= h.targetPrice) {
-            styleRange(sheet.getRange(`K${rowIdx}`), GREEN_FILL, GREEN_FONT);
-        }
-        if (typeof h.stopLossPrice === "number" && h.livePrice <= h.stopLossPrice) {
-            styleRange(sheet.getRange(`L${rowIdx}`), RED_FILL, RED_FONT);
-        }
+    sheet.getRange(`A${BLOCK2_START_ROW}:H${BLOCK2_START_ROW + BLOCK2_MAX_ROWS - 1}`).values = b2Rows;
+    // Clear obsolete columns I:L if they existed from prior versions
+    try {
+        sheet.getRange(`I1:L${BLOCK2_START_ROW + BLOCK2_MAX_ROWS}`).clear(Excel.ClearApplyTo.all);
     }
-    const r27 = sheet.getRange(`A${BLOCK3_HEADER_ROW}:K${BLOCK3_HEADER_ROW}`);
+    catch {
+        // ignore
+    }
+    // Block 3: Passbook Audit Log (Row 27+)
+    const r27 = sheet.getRange(`A${BLOCK3_HEADER_ROW}:J${BLOCK3_HEADER_ROW}`);
     r27.values = [[
             "Exact Date & Time", "Action", "Share / Asset", "Qty", "Price (₹)", "Cash In / Out (₹)",
-            "T+1 Status", "Leftover Shares", "Running Cash Balance (₹)", "Holding Timeline", "Detailed Explanation",
+            "Leftover Shares", "Running Cash Balance (₹)", "Holding Timeline", "Passbook Explanation (With Lot Proof)",
         ]];
     styleRange(r27, HEADER_FILL, HEADER_FONT, true);
     if (state.logs.length > 0) {
         const logRows = state.logs.map((l) => [
             sanitizeCellText(l.exactDateTime), sanitizeCellText(l.action), sanitizeCellText(l.asset),
-            l.qty, l.price, l.cashInOut, sanitizeCellText(l.t1Status), l.leftoverShares,
+            l.qty, l.price, l.cashInOut, l.leftoverShares,
             l.runningCashBalance, sanitizeCellText(l.holdingTimeline), sanitizeCellText(l.detailedExplanation),
         ]);
-        sheet.getRange(`A${BLOCK3_START_ROW}:K${BLOCK3_START_ROW + logRows.length - 1}`).values = logRows;
+        sheet.getRange(`A${BLOCK3_START_ROW}:J${BLOCK3_START_ROW + logRows.length - 1}`).values = logRows;
         for (let i = 0; i < state.logs.length; i++) {
             const l = state.logs[i];
             const rowNum = BLOCK3_START_ROW + i;
@@ -617,12 +588,12 @@ function writeClientSheetBatched(sheet, state, supportsProtection, supportsAutof
                 styleRange(sheet.getRange(`B${rowNum}`), isCashIn ? GREEN_FILL : RED_FILL, isCashIn ? GREEN_FONT : RED_FONT);
             }
             if (l.runningCashBalance < 0) {
-                styleRange(sheet.getRange(`I${rowNum}`), RED_FILL, RED_FONT);
+                styleRange(sheet.getRange(`H${rowNum}`), RED_FILL, RED_FONT);
             }
         }
     }
     if (supportsAutofit)
-        sheet.getRange("A:L").format.autofitColumns();
+        sheet.getRange("A:J").format.autofitColumns();
     if (supportsProtection && lockFormulas) {
         sheet.protection.protect({ allowInsertRows: false, allowDeleteRows: false, allowFormatCells: true });
     }
@@ -631,112 +602,52 @@ function writeMasterOverviewBatched(masterSheet, clients, supportsProtection, su
     if (supportsProtection)
         masterSheet.protection.unprotect();
     masterSheet.position = 0;
-    const hRange = masterSheet.getRange("A1:I1");
+    const hRange = masterSheet.getRange("A1:G1");
     hRange.values = [[
-            "Client Sheet", "Available Trading Cash (₹)", "Unsettled T+1 Cash (₹)", "Invested Value (₹)",
-            "Current Market Value (₹)", "Unrealized Margin (₹)", "Realized P&L (₹)", "Net Account Gain (₹)", "Last Activity Timestamp",
+            "Client Sheet", "Available Cash Balance (₹)", "Total Invested Cost (₹)",
+            "Realized Profit / Loss (₹)", "Net Account Position (₹)", "Active Stocks Count", "Last Activity Timestamp",
         ]];
     styleRange(hRange, HEADER_FILL, HEADER_FONT, true);
     if (clients.length > 0) {
         const rows = clients.map((c) => [
-            sanitizeCellText(c.sheetName), c.availableCash, c.unsettledT1Cash, c.totalInvested,
-            c.marketValue, c.unrealizedMargin, c.realizedPnl, c.overallNetPnl, sanitizeCellText(c.lastActivity),
+            sanitizeCellText(c.sheetName), c.availableCash, c.totalInvested,
+            c.realizedPnl, c.overallNetPnl, c.holdings.filter((h) => h.leftoverShares > 0).length, sanitizeCellText(c.lastActivity),
         ]);
         const endRow = 1 + rows.length;
-        const dataRange = masterSheet.getRange(`A2:I${endRow}`);
+        const dataRange = masterSheet.getRange(`A2:G${endRow}`);
         dataRange.values = rows;
         dataRange.numberFormat = Array(rows.length).fill([
-            "@", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "@",
+            "@", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "#,##0", "@",
         ]);
         for (let i = 0; i < clients.length; i++) {
             const c = clients[i];
             const r = i + 2;
             styleRange(masterSheet.getRange(`B${r}`), c.availableCash < 0 ? RED_FILL : GREEN_FILL, c.availableCash < 0 ? RED_FONT : GREEN_FONT);
-            styleRange(masterSheet.getRange(`F${r}`), c.unrealizedMargin >= 0 ? GREEN_FILL : RED_FILL, c.unrealizedMargin >= 0 ? GREEN_FONT : RED_FONT);
-            styleRange(masterSheet.getRange(`G${r}`), c.realizedPnl >= 0 ? GREEN_FILL : RED_FILL, c.realizedPnl >= 0 ? GREEN_FONT : RED_FONT);
-            styleRange(masterSheet.getRange(`H${r}`), c.overallNetPnl >= 0 ? GREEN_FILL : RED_FILL, c.overallNetPnl >= 0 ? GREEN_FONT : RED_FONT);
+            styleRange(masterSheet.getRange(`D${r}`), c.realizedPnl >= 0 ? GREEN_FILL : RED_FILL, c.realizedPnl >= 0 ? GREEN_FONT : RED_FONT);
+            styleRange(masterSheet.getRange(`E${r}`), c.overallNetPnl >= 0 ? GREEN_FILL : RED_FILL, c.overallNetPnl >= 0 ? GREEN_FONT : RED_FONT);
         }
         if (includeChart) {
             try {
                 const chartRange = masterSheet.getRange(`A1:B${endRow}`);
                 const chart = masterSheet.charts.add(Excel.ChartType.columnClustered, chartRange, Excel.ChartSeriesBy.columns);
-                chart.title.text = "KhataFolio AI — Client Available Cash (₹)";
+                chart.title.text = "KhataFolio AI — Client Passbook Balances (₹)";
                 chart.setPosition(`A${endRow + 3}`, `G${endRow + 18}`);
             }
             catch {
-                // Chart creation optional on minimal hosts
+                // optional chart
             }
         }
     }
     if (supportsAutofit)
-        masterSheet.getRange("A:I").format.autofitColumns();
+        masterSheet.getRange("A:G").format.autofitColumns();
     if (supportsProtection && lockFormulas) {
         masterSheet.protection.protect({ allowInsertRows: false, allowDeleteRows: false, allowFormatCells: true });
     }
 }
-function writeTaxSummaryBatched(taxSheet, clients, supportsProtection, supportsAutofit, lockFormulas) {
-    if (supportsProtection)
-        taxSheet.protection.unprotect();
-    const h = taxSheet.getRange("A1:E1");
-    h.values = [["Client", "Realized STCG (<1 Yr) (₹)", "Realized LTCG (≥1 Yr) (₹)", "Taxable LTCG (>₹1.25L) (₹)", "Total Realized P&L (₹)"]];
-    styleRange(h, HEADER_FILL, HEADER_FONT, true);
-    if (clients.length > 0) {
-        const rows = clients.map((c) => {
-            const t = computeFifoTaxForClient(c);
-            return [sanitizeCellText(t.client), t.stcg, t.ltcg, t.ltcgTaxable, t.totalRealized];
-        });
-        const r = taxSheet.getRange(`A2:E${1 + rows.length}`);
-        r.values = rows;
-        r.numberFormat = Array(rows.length).fill(["@", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00"]);
-    }
-    if (supportsAutofit)
-        taxSheet.getRange("A:E").format.autofitColumns();
-    if (supportsProtection && lockFormulas) {
-        taxSheet.protection.protect({ allowInsertRows: false, allowDeleteRows: false, allowFormatCells: true });
-    }
-}
-function parseOrderBookValues(vals) {
-    const orders = [];
-    for (let i = 1; i < vals.length; i++) {
-        const r = vals[i];
-        if (!r || !r[0])
-            continue;
-        orders.push({
-            id: String(r[0]),
-            createdAt: String(r[1] ?? ""),
-            client: String(r[2] ?? ""),
-            side: String(r[3]) === "SELL" ? "SELL" : "BUY",
-            asset: String(r[4] ?? ""),
-            qty: parseNum(r[5]),
-            triggerPrice: parseNum(r[6]),
-            status: String(r[7]) === "TRIGGERED" ? "TRIGGERED" : "PENDING",
-        });
-    }
-    return orders;
-}
-function writeOrderBookBatched(orderSheet, orders, supportsAutofit) {
-    const h = orderSheet.getRange("A1:H1");
-    h.values = [["Order ID", "Created At", "Client", "Side", "Asset", "Qty", "Trigger Price (₹)", "Status"]];
-    styleRange(h, HEADER_FILL, HEADER_FONT, true);
-    if (orders.length > 0) {
-        const rows = orders.map((o) => [
-            sanitizeCellText(o.id), sanitizeCellText(o.createdAt), sanitizeCellText(o.client),
-            o.side, sanitizeCellText(o.asset), o.qty, o.triggerPrice, o.status,
-        ]);
-        orderSheet.getRange(`A2:H${1 + rows.length}`).values = rows;
-        for (let i = 0; i < orders.length; i++) {
-            const cell = orderSheet.getRange(`H${2 + i}`);
-            if (orders[i].status === "TRIGGERED")
-                styleRange(cell, GREEN_FILL, GREEN_FONT);
-        }
-    }
-    if (supportsAutofit)
-        orderSheet.getRange("A:H").format.autofitColumns();
-}
 // ============================================================================
-// Core Execution Engine (Single & Batch CSV)
+// Lot-Aware Trade Execution Engine
 // ============================================================================
-function applyTradeToState(cState, action, asset, qty, price, ts, chargesCfg) {
+function applyTradeToState(cState, action, asset, qty, price, ts, chargesCfg, fromBuyPrice) {
     const turnover = Math.round(qty * price * 100) / 100;
     const charges = computeTotalCharges(turnover, chargesCfg);
     const chargeNote = charges > 0 ? ` | Charges: ${formatINR(charges)}` : "";
@@ -745,58 +656,114 @@ function applyTradeToState(cState, action, asset, qty, price, ts, chargesCfg) {
         let pos = cState.holdings.find((h) => h.asset === asset);
         if (!pos) {
             pos = {
-                asset, firstBuyTime: ts, holdingInterval: "0m", totalBought: 0, soldQty: 0,
-                leftoverShares: 0, avgBuyPrice: 0, livePrice: price, marginText: "₹0 (0.00%)",
-                leftoverMarketValue: 0, targetPrice: "", stopLossPrice: "",
+                asset,
+                firstBuyTime: ts,
+                lastTradeTime: ts,
+                totalBought: 0,
+                soldQty: 0,
+                leftoverShares: 0,
+                avgBuyPrice: 0,
+                investedCostBasis: 0,
+                lots: [],
             };
             cState.holdings.push(pos);
         }
-        else if (pos.leftoverShares === 0) {
-            pos.firstBuyTime = ts;
-        }
-        const prevValue = pos.leftoverShares * pos.avgBuyPrice;
-        const newLeftover = pos.leftoverShares + qty;
-        pos.avgBuyPrice = Math.round(((prevValue + totalOut) / newLeftover) * 100) / 100;
+        // Add new purchase lot
+        pos.lots.push({ qty, buyPrice: price, buyTime: ts });
         pos.totalBought += qty;
-        pos.leftoverShares = newLeftover;
-        pos.livePrice = price;
+        pos.lastTradeTime = ts;
+        // Recalculate average buy price & leftover
+        const totalQty = pos.lots.reduce((acc, l) => acc + l.qty, 0);
+        const totalCost = pos.lots.reduce((acc, l) => acc + l.qty * l.buyPrice, 0);
+        pos.leftoverShares = totalQty;
+        pos.avgBuyPrice = totalQty > 0 ? Math.round((totalCost / totalQty) * 100) / 100 : price;
+        pos.investedCostBasis = Math.round(totalCost * 100) / 100;
         cState.availableCash = Math.round((cState.availableCash - totalOut) * 100) / 100;
         cState.lastActivity = ts;
         cState.logs.push({
-            exactDateTime: ts, action: "BUY", asset, qty, price, cashInOut: -totalOut,
-            t1Status: "T+1", leftoverShares: pos.leftoverShares, runningCashBalance: cState.availableCash,
-            holdingTimeline: "0m",
-            detailedExplanation: `Bought ${qty} ${asset} @ ${formatINR(price)} (Cash Out: -${formatINR(totalOut)}${chargeNote}). Avg Buy: ${formatINR(pos.avgBuyPrice)}. Leftover: ${pos.leftoverShares} shares.`,
+            exactDateTime: ts,
+            action: "BUY",
+            asset,
+            qty,
+            price,
+            cashInOut: -totalOut,
+            leftoverShares: pos.leftoverShares,
+            runningCashBalance: cState.availableCash,
+            holdingTimeline: "New Lot Added",
+            detailedExplanation: `Bought ${qty} ${asset} @ ${formatINR(price)} (Cash Out: -${formatINR(totalOut)}${chargeNote}). Avg Buy: ${formatINR(pos.avgBuyPrice)}. Remaining: ${pos.leftoverShares} shares.`,
         });
         recalculateClientSummary(cState);
         const alert = cState.availableCash < 0 ? `[MARGIN ALERT] ${cState.sheetName} cash negative: ${formatINR(cState.availableCash)}` : undefined;
         return { ok: true, summary: `${cState.sheetName}: BUY ${qty} ${asset} @ ${formatINR(price)} (-${formatINR(totalOut)})`, alert };
     }
+    // =================== SELL (Smart Lot-Aware Matching) ===================
     const pos = cState.holdings.find((h) => h.asset === asset);
     const avail = pos ? pos.leftoverShares : 0;
     if (!pos || avail < qty) {
-        return { ok: false, summary: `BLOCKED: ${cState.sheetName} only has ${avail} leftover shares of ${asset}, cannot sell ${qty}.` };
+        return { ok: false, summary: `BLOCKED: ${cState.sheetName} only has ${avail} shares of ${asset}, cannot sell ${qty}.` };
+    }
+    // If user specified a particular buy price lot (e.g. "from the 250 lot")
+    // Sort or prioritize matching lots
+    if (fromBuyPrice && fromBuyPrice > 0) {
+        pos.lots.sort((a, b) => {
+            const aMatch = Math.abs(a.buyPrice - fromBuyPrice) < 0.01;
+            const bMatch = Math.abs(b.buyPrice - fromBuyPrice) < 0.01;
+            if (aMatch && !bMatch)
+                return -1;
+            if (!aMatch && bMatch)
+                return 1;
+            return 0; // maintain FIFO for rest
+        });
+    }
+    // Deduct from lots and compute exact cost basis and realized profit
+    let remainingToSell = qty;
+    let totalCostBasis = 0;
+    const lotsUsed = [];
+    while (remainingToSell > 0 && pos.lots.length > 0) {
+        const lot = pos.lots[0];
+        const take = Math.min(remainingToSell, lot.qty);
+        totalCostBasis += take * lot.buyPrice;
+        lotsUsed.push(`${take} sh @ ${formatINR(lot.buyPrice)}`);
+        lot.qty -= take;
+        remainingToSell -= take;
+        if (lot.qty <= 0)
+            pos.lots.shift();
+    }
+    // If lots were empty but leftoverShares > 0 (e.g. from older imported sheet), fallback to avgBuyPrice
+    if (remainingToSell > 0) {
+        totalCostBasis += remainingToSell * pos.avgBuyPrice;
+        lotsUsed.push(`${remainingToSell} sh @ Avg ${formatINR(pos.avgBuyPrice)}`);
     }
     const netIn = Math.round((turnover - charges) * 100) / 100;
-    const costBasis = Math.round(qty * pos.avgBuyPrice * 100) / 100;
-    const tradePnl = Math.round((netIn - costBasis) * 100) / 100;
-    const held = computeHoldingInterval(pos.firstBuyTime, ts);
+    const realizedTradePnl = Math.round((netIn - totalCostBasis) * 100) / 100;
     pos.soldQty += qty;
-    pos.leftoverShares -= qty;
-    pos.livePrice = price;
+    pos.lastTradeTime = ts;
+    // Recalculate remaining shares and avg buy price of remaining inventory
+    const remainingQty = pos.lots.reduce((acc, l) => acc + l.qty, 0);
+    const remainingCost = pos.lots.reduce((acc, l) => acc + l.qty * l.buyPrice, 0);
+    pos.leftoverShares = remainingQty;
+    pos.avgBuyPrice = remainingQty > 0 ? Math.round((remainingCost / remainingQty) * 100) / 100 : pos.avgBuyPrice;
+    pos.investedCostBasis = Math.round(remainingCost * 100) / 100;
+    // Instant cash credit into available cash passbook
     cState.availableCash = Math.round((cState.availableCash + netIn) * 100) / 100;
-    cState.unsettledT1Cash = Math.round((cState.unsettledT1Cash + netIn) * 100) / 100;
-    cState.realizedPnl = Math.round((cState.realizedPnl + tradePnl) * 100) / 100;
+    cState.realizedPnl = Math.round((cState.realizedPnl + realizedTradePnl) * 100) / 100;
     cState.lastActivity = ts;
-    const pnlLabel = tradePnl >= 0 ? `PROFIT: +${formatINR(tradePnl)}` : `LOSS: ${formatINR(tradePnl)}`;
+    const pnlLabel = realizedTradePnl >= 0 ? `PROFIT: +${formatINR(realizedTradePnl)}` : `LOSS: ${formatINR(realizedTradePnl)}`;
+    const lotDesc = lotsUsed.join(" + ");
     cState.logs.push({
-        exactDateTime: ts, action: "SELL", asset, qty, price, cashInOut: netIn,
-        t1Status: "T+1 Unsettled", leftoverShares: pos.leftoverShares, runningCashBalance: cState.availableCash,
-        holdingTimeline: held,
-        detailedExplanation: `Sold ${qty} ${asset} @ ${formatINR(price)} (Cash In: +${formatINR(netIn)}${chargeNote} | Bought @ ${formatINR(pos.avgBuyPrice)} on ${pos.firstBuyTime} | Held: ${held} -> ${pnlLabel}). Leftover: ${pos.leftoverShares} shares.`,
+        exactDateTime: ts,
+        action: "SELL",
+        asset,
+        qty,
+        price,
+        cashInOut: netIn,
+        leftoverShares: pos.leftoverShares,
+        runningCashBalance: cState.availableCash,
+        holdingTimeline: `Sold from: ${lotDesc}`,
+        detailedExplanation: `Sold ${qty} ${asset} @ ${formatINR(price)} (Cash In: +${formatINR(netIn)}${chargeNote} | Sold lot: ${lotDesc} -> ${pnlLabel}). Remaining: ${pos.leftoverShares} shares.`,
     });
     recalculateClientSummary(cState);
-    return { ok: true, summary: `${cState.sheetName}: SELL ${qty} ${asset} @ ${formatINR(price)} (${pnlLabel})` };
+    return { ok: true, summary: `${cState.sheetName}: SELL ${qty} ${asset} @ ${formatINR(price)} (${pnlLabel} from lot ${lotDesc})` };
 }
 async function executeCommandBatch(commands) {
     return Excel.run(async (context) => {
@@ -812,18 +779,9 @@ async function executeCommandBatch(commands) {
         const createdMaster = !masterSheet;
         if (!masterSheet)
             masterSheet = sheets.add(MASTER_SHEET_NAME);
-        let taxSheet = sheets.items.find((s) => s.name === TAX_SHEET_NAME);
-        if (!taxSheet)
-            taxSheet = sheets.add(TAX_SHEET_NAME);
-        let orderSheet = sheets.items.find((s) => s.name === ORDER_BOOK_SHEET_NAME);
-        const createdOrderSheet = !orderSheet;
-        if (!orderSheet)
-            orderSheet = sheets.add(ORDER_BOOK_SHEET_NAME);
         const clientSheets = sheets.items.filter((s) => isClientSheetName(s.name));
         const usedRanges = clientSheets.map((s) => s.getUsedRangeOrNullObject());
         usedRanges.forEach((ur) => ur.load("values"));
-        const orderUsed = orderSheet.getUsedRangeOrNullObject();
-        orderUsed.load("values");
         await context.sync();
         const clientMap = new Map();
         const knownAssetsSet = new Set();
@@ -835,11 +793,7 @@ async function executeCommandBatch(commands) {
             parsed.holdings.forEach((h) => knownAssetsSet.add(h.asset));
             clientMap.set(s.name, parsed);
         }
-        const orders = createdOrderSheet || orderUsed.isNullObject
-            ? []
-            : parseOrderBookValues(orderUsed.values);
-        let ordersDirty = createdOrderSheet;
-        // Save Undo snapshot if any mutating command is present
+        // Save Undo snapshot
         const isReadOnly = commands.every((c) => c.operation === "QUERY");
         if (!isReadOnly) {
             undoStack.push(cloneClientMap(clientMap));
@@ -862,7 +816,7 @@ async function executeCommandBatch(commands) {
                 }
                 const empty = buildEmptyClientState(clean);
                 clientMap.set(clean, empty);
-                summaryLines.push(`Auto-created client sheet: ${clean}`);
+                summaryLines.push(`Auto-created client passbook: ${clean}`);
                 return empty;
             }
             return null;
@@ -888,7 +842,7 @@ async function executeCommandBatch(commands) {
                         const ws = sheets.add(name);
                         newlyCreatedSheets.set(name, ws);
                         clientMap.set(name, buildEmptyClientState(name));
-                        summaryLines.push(`Created client sheet: ${name}`);
+                        summaryLines.push(`Created client passbook: ${name}`);
                     }
                 }
             }
@@ -901,15 +855,21 @@ async function executeCommandBatch(commands) {
                 c.availableCash = Math.round((c.availableCash + signed) * 100) / 100;
                 c.lastActivity = ts;
                 c.logs.push({
-                    exactDateTime: ts, action: cmd.operation, asset: "CASH", qty: "", price: "",
-                    cashInOut: signed, t1Status: "Settled", leftoverShares: "",
-                    runningCashBalance: c.availableCash, holdingTimeline: "—",
-                    detailedExplanation: `${cmd.operation}: ${signed >= 0 ? "+" : "-"}${formatINR(amt)}. Running Cash: ${formatINR(c.availableCash)}.`,
+                    exactDateTime: ts,
+                    action: cmd.operation,
+                    asset: "CASH",
+                    qty: "",
+                    price: "",
+                    cashInOut: signed,
+                    leftoverShares: "",
+                    runningCashBalance: c.availableCash,
+                    holdingTimeline: "—",
+                    detailedExplanation: `${cmd.operation}: ${signed >= 0 ? "+" : "-"}${formatINR(amt)}. Running Cash Balance: ${formatINR(c.availableCash)}.`,
                 });
                 recalculateClientSummary(c);
                 if (c.availableCash < 0)
-                    alerts.push(`[MARGIN ALERT] ${c.sheetName} negative cash: ${formatINR(c.availableCash)}`);
-                summaryLines.push(`${c.sheetName}: ${cmd.operation} ${formatINR(amt)}`);
+                    alerts.push(`[MARGIN ALERT] ${c.sheetName} cash negative: ${formatINR(c.availableCash)}`);
+                summaryLines.push(`${c.sheetName}: ${cmd.operation} ${formatINR(amt)} | Balance: ${formatINR(c.availableCash)}`);
             }
             else if (cmd.operation === "BUY" || cmd.operation === "SELL") {
                 const price = cmd.price || 0;
@@ -920,7 +880,8 @@ async function executeCommandBatch(commands) {
                     const asset = resolveAsset(cmd.asset, c);
                     if (!asset)
                         return { ok: false, message: "Could not determine stock/asset name." };
-                    const res = applyTradeToState(c, cmd.operation, asset, Math.abs(alloc.qty), price, ts, chargesCfg);
+                    const fromBuyPrice = alloc.fromBuyPrice || cmd.fromBuyPrice;
+                    const res = applyTradeToState(c, cmd.operation, asset, Math.abs(alloc.qty), price, ts, chargesCfg, fromBuyPrice);
                     if (!res.ok)
                         return { ok: false, message: res.summary };
                     summaryLines.push(res.summary);
@@ -928,88 +889,56 @@ async function executeCommandBatch(commands) {
                         alerts.push(res.alert);
                 }
             }
-            else if (cmd.operation === "UPDATE_PRICE") {
-                const updates = cmd.updates && cmd.updates.length > 0
-                    ? cmd.updates
-                    : cmd.asset && cmd.price
-                        ? [{ asset: cmd.asset, price: cmd.price }]
-                        : [];
-                for (const upd of updates) {
-                    const asset = normalizeAssetName(upd.asset, knownAssets);
-                    let count = 0;
-                    for (const c of clientMap.values()) {
-                        const pos = c.holdings.find((h) => h.asset === asset);
-                        if (pos) {
-                            pos.livePrice = upd.price;
-                            recalculateClientSummary(c);
-                            count++;
-                            if (typeof pos.targetPrice === "number" && upd.price >= pos.targetPrice) {
-                                alerts.push(`[TARGET HIT] ${c.sheetName} ${asset} @ ${formatINR(upd.price)} (Target ${formatINR(pos.targetPrice)})`);
-                            }
-                            if (typeof pos.stopLossPrice === "number" && upd.price <= pos.stopLossPrice) {
-                                alerts.push(`[SL HIT] ${c.sheetName} ${asset} @ ${formatINR(upd.price)} (SL ${formatINR(pos.stopLossPrice)})`);
-                            }
-                        }
+            else if (cmd.operation === "BATCH_HOLDINGS") {
+                const targetClientName = cmd.client || Array.from(clientMap.keys())[0] || "Client1";
+                const c = getClient(targetClientName, true);
+                const holdingsList = cmd.holdings || [];
+                for (const item of holdingsList) {
+                    const asset = normalizeAssetName(item.asset, knownAssets);
+                    const qty = Number(item.qty) || 0;
+                    const buyPrice = Number(item.avgBuyPrice) || 0;
+                    if (qty <= 0 || buyPrice <= 0)
+                        continue;
+                    let pos = c.holdings.find((h) => h.asset === asset);
+                    if (!pos) {
+                        pos = {
+                            asset,
+                            firstBuyTime: ts,
+                            lastTradeTime: ts,
+                            totalBought: qty,
+                            soldQty: 0,
+                            leftoverShares: qty,
+                            avgBuyPrice: buyPrice,
+                            investedCostBasis: Math.round(qty * buyPrice * 100) / 100,
+                            lots: [{ qty, buyPrice, buyTime: ts }],
+                        };
+                        c.holdings.push(pos);
                     }
-                    for (const o of orders) {
-                        if (o.status === "PENDING" && o.asset === asset) {
-                            const hit = (o.side === "BUY" && upd.price <= o.triggerPrice) || (o.side === "SELL" && upd.price >= o.triggerPrice);
-                            if (hit) {
-                                o.status = "TRIGGERED";
-                                ordersDirty = true;
-                                alerts.push(`[ORDER TRIGGERED] ${o.client} ${o.side} ${o.qty} ${o.asset} @ ${formatINR(upd.price)}`);
-                            }
-                        }
+                    else {
+                        pos.lots.push({ qty, buyPrice, buyTime: ts });
+                        pos.totalBought += qty;
+                        const tQty = pos.lots.reduce((acc, l) => acc + l.qty, 0);
+                        const tCost = pos.lots.reduce((acc, l) => acc + l.qty * l.buyPrice, 0);
+                        pos.leftoverShares = tQty;
+                        pos.avgBuyPrice = Math.round((tCost / tQty) * 100) / 100;
+                        pos.investedCostBasis = Math.round(tCost * 100) / 100;
                     }
-                    summaryLines.push(`Updated ${asset} LTP to ${formatINR(upd.price)} (${count} client sheets).`);
+                    c.logs.push({
+                        exactDateTime: ts,
+                        action: "HOLDING_SCAN",
+                        asset,
+                        qty,
+                        price: buyPrice,
+                        cashInOut: -Math.round(qty * buyPrice * 100) / 100,
+                        leftoverShares: pos.leftoverShares,
+                        runningCashBalance: c.availableCash,
+                        holdingTimeline: "Scanned Lot",
+                        detailedExplanation: `Scanned holding: ${qty} ${asset} @ Avg ${formatINR(buyPrice)}.`,
+                    });
+                    summaryLines.push(`• ${asset}: ${qty} shares @ Avg ${formatINR(buyPrice)}`);
                 }
-            }
-            else if (cmd.operation === "SET_ALERT") {
-                const c = getClient(cmd.client || "");
-                const asset = normalizeAssetName(cmd.asset || "", knownAssets);
-                const pos = c?.holdings.find((h) => h.asset === asset);
-                if (!c || !pos)
-                    return { ok: false, message: `Holding ${asset} not found for ${cmd.client}.` };
-                if (cmd.targetPrice)
-                    pos.targetPrice = cmd.targetPrice;
-                if (cmd.stopLossPrice)
-                    pos.stopLossPrice = cmd.stopLossPrice;
                 recalculateClientSummary(c);
-                summaryLines.push(`Alert set for ${c.sheetName} ${asset}: Target ${pos.targetPrice || "—"}, SL ${pos.stopLossPrice || "—"}`);
-            }
-            else if (cmd.operation === "LIMIT_ORDER") {
-                const c = getClient(cmd.client || "");
-                if (!c)
-                    return { ok: false, message: `Client "${cmd.client}" not found.` };
-                const asset = normalizeAssetName(cmd.asset || "", knownAssets);
-                const ord = {
-                    id: `ORD-${Date.now().toString().slice(-5)}`,
-                    createdAt: ts,
-                    client: c.sheetName,
-                    side: cmd.side || "BUY",
-                    asset,
-                    qty: cmd.qty || 0,
-                    triggerPrice: cmd.price || 0,
-                    status: "PENDING",
-                };
-                orders.push(ord);
-                ordersDirty = true;
-                summaryLines.push(`Limit Order Logged (${ord.id}): ${ord.client} ${ord.side} ${ord.qty} ${ord.asset} @ ${formatINR(ord.triggerPrice)}`);
-            }
-            else if (cmd.operation === "SETTLE_T1") {
-                let settledTotal = 0;
-                for (const c of clientMap.values()) {
-                    if (c.unsettledT1Cash > 0) {
-                        settledTotal += c.unsettledT1Cash;
-                        c.unsettledT1Cash = 0;
-                        c.logs.forEach((l) => {
-                            if (l.t1Status === "T+1 Unsettled" || l.t1Status === "T+1")
-                                l.t1Status = "Settled";
-                        });
-                        c.dirty = true;
-                    }
-                }
-                summaryLines.push(`T+1 Settlement Sweep complete: ${formatINR(settledTotal)} marked Settled.`);
+                summaryLines.unshift(`Auto-Scanned Portfolio into ${c.sheetName} (${holdingsList.length} stocks):`);
             }
             else if (cmd.operation === "STATEMENT") {
                 const c = getClient(cmd.client || "");
@@ -1019,11 +948,11 @@ async function executeCommandBatch(commands) {
                 let stSheet = sheets.items.find((s) => s.name === stName);
                 if (!stSheet)
                     stSheet = sheets.add(stName);
-                stSheet.getRange("A1:D1").values = [[`KhataFolio AI — Client Statement: ${c.sheetName}`, "", "Generated:", ts]];
+                stSheet.getRange("A1:D1").values = [[`KhataFolio AI — Passbook: ${c.sheetName}`, "", "Generated:", ts]];
                 styleRange(stSheet.getRange("A1:D1"), HEADER_FILL, HEADER_FONT);
                 stSheet.getRange("A3:D4").values = [
-                    ["Available Cash", "Invested Value", "Market Value", "Overall Net P&L"],
-                    [c.availableCash, c.totalInvested, c.marketValue, c.overallNetPnl],
+                    ["Cash Balance", "Total Invested", "Realized Profit / Loss", "Net Account Position"],
+                    [c.availableCash, c.totalInvested, c.realizedPnl, c.overallNetPnl],
                 ];
                 if (c.logs.length > 0) {
                     stSheet.getRange("A6:F6").values = [["Date & Time", "Action", "Asset", "Qty", "Price", "Cash In/Out"]];
@@ -1034,7 +963,7 @@ async function executeCommandBatch(commands) {
                 }
                 if (supportsAutofit)
                     stSheet.getRange("A:F").format.autofitColumns();
-                summaryLines.push(`Generated printable statement sheet: ${stName} (Ready for File > Export > PDF).`);
+                summaryLines.push(`Generated printable passbook sheet: ${stName} (Ready for File > Export > PDF).`);
             }
             else if (cmd.operation === "DIVIDEND") {
                 const asset = normalizeAssetName(cmd.asset || "", knownAssets);
@@ -1049,10 +978,16 @@ async function executeCommandBatch(commands) {
                     c.realizedPnl = Math.round((c.realizedPnl + payout) * 100) / 100;
                     c.lastActivity = ts;
                     c.logs.push({
-                        exactDateTime: ts, action: "DIVIDEND", asset, qty: pos.leftoverShares, price: perShare || payout,
-                        cashInOut: payout, t1Status: "Settled", leftoverShares: pos.leftoverShares, runningCashBalance: c.availableCash,
-                        holdingTimeline: computeHoldingInterval(pos.firstBuyTime, ts),
-                        detailedExplanation: `Dividend on ${pos.leftoverShares} ${asset}: +${formatINR(payout)}.`,
+                        exactDateTime: ts,
+                        action: "DIVIDEND",
+                        asset,
+                        qty: pos.leftoverShares,
+                        price: perShare || payout,
+                        cashInOut: payout,
+                        leftoverShares: pos.leftoverShares,
+                        runningCashBalance: c.availableCash,
+                        holdingTimeline: "Dividend Credit",
+                        detailedExplanation: `Dividend credit for ${pos.leftoverShares} ${asset}: +${formatINR(payout)}.`,
                     });
                     recalculateClientSummary(c);
                     summaryLines.push(`${c.sheetName}: DIVIDEND ${asset} +${formatINR(payout)}`);
@@ -1072,12 +1007,21 @@ async function executeCommandBatch(commands) {
                     pos.leftoverShares = newQ;
                     pos.totalBought = Math.floor(pos.totalBought * factor);
                     pos.avgBuyPrice = Math.round((pos.avgBuyPrice / factor) * 100) / 100;
-                    pos.livePrice = Math.round((pos.livePrice / factor) * 100) / 100;
+                    pos.lots.forEach((lot) => {
+                        lot.qty = Math.floor(lot.qty * factor);
+                        lot.buyPrice = Math.round((lot.buyPrice / factor) * 100) / 100;
+                    });
                     c.lastActivity = ts;
                     c.logs.push({
-                        exactDateTime: ts, action: cmd.operation, asset, qty: newQ - oldQ, price: pos.avgBuyPrice,
-                        cashInOut: 0, t1Status: "Corporate Action", leftoverShares: newQ, runningCashBalance: c.availableCash,
-                        holdingTimeline: computeHoldingInterval(pos.firstBuyTime, ts),
+                        exactDateTime: ts,
+                        action: cmd.operation,
+                        asset,
+                        qty: newQ - oldQ,
+                        price: pos.avgBuyPrice,
+                        cashInOut: 0,
+                        leftoverShares: newQ,
+                        runningCashBalance: c.availableCash,
+                        holdingTimeline: "Corporate Action",
                         detailedExplanation: `${cmd.operation} ${rNew}:${rOld} on ${asset}: ${oldQ} -> ${newQ} shares.`,
                     });
                     recalculateClientSummary(c);
@@ -1098,17 +1042,17 @@ async function executeCommandBatch(commands) {
                     const active = c.holdings.filter((h) => h.leftoverShares > 0);
                     return {
                         ok: true,
-                        message: `${c.sheetName} — Cash: ${formatINR(c.availableCash)} | Net P&L: ${formatINR(c.overallNetPnl)}\n` +
-                            (active.length ? active.map((h) => `• ${h.asset}: ${h.leftoverShares} sh @ ${formatINR(h.avgBuyPrice)} (${h.marginText})`).join("\n") : "No active holdings."),
+                        message: `${c.sheetName} — Cash: ${formatINR(c.availableCash)} | Invested: ${formatINR(c.totalInvested)} | Realized Profit: ${formatINR(c.realizedPnl)}\n` +
+                            (active.length ? active.map((h) => `• ${h.asset}: ${h.leftoverShares} sh @ Avg ${formatINR(h.avgBuyPrice)}`).join("\n") : "No active holdings."),
                     };
                 }
                 return {
                     ok: true,
-                    message: clients.map((c) => `• ${c.sheetName}: Cash ${formatINR(c.availableCash)} | Mkt ${formatINR(c.marketValue)} | Net P&L ${formatINR(c.overallNetPnl)}`).join("\n"),
+                    message: clients.map((c) => `• ${c.sheetName}: Cash ${formatINR(c.availableCash)} | Invested ${formatINR(c.totalInvested)} | Profit ${formatINR(c.realizedPnl)}`).join("\n"),
                 };
             }
         }
-        // Commit all dirty sheets + Master_Overview + Tax_Summary + Order_Book in ONE final sync
+        // Commit all dirty sheets + Master_Overview in ONE final batched sync
         const sheetLookup = new Map();
         clientSheets.forEach((s) => sheetLookup.set(s.name, s));
         newlyCreatedSheets.forEach((s, k) => sheetLookup.set(k, s));
@@ -1124,10 +1068,6 @@ async function executeCommandBatch(commands) {
         const allClients = Array.from(clientMap.values());
         if (createdMaster || anyClientDirty) {
             writeMasterOverviewBatched(masterSheet, allClients, supportsProtection, supportsAutofit, lockFormulas, createdMaster);
-            writeTaxSummaryBatched(taxSheet, allClients, supportsProtection, supportsAutofit, lockFormulas);
-        }
-        if (ordersDirty) {
-            writeOrderBookBatched(orderSheet, orders, supportsAutofit);
         }
         isSyncingFromCode = true;
         try {
@@ -1137,6 +1077,30 @@ async function executeCommandBatch(commands) {
             setTimeout(() => { isSyncingFromCode = false; }, 300);
         }
         return { ok: true, message: [...summaryLines, ...alerts].join("\n") || "Workbook updated." };
+    });
+}
+async function performUndo() {
+    const prevMap = undoStack.pop();
+    if (!prevMap)
+        return { ok: false, message: "Nothing to undo." };
+    return Excel.run(async (context) => {
+        const supportsAutofit = Office.context.requirements.isSetSupported("ExcelApi", "1.2");
+        const supportsProtection = Office.context.requirements.isSetSupported("ExcelApi", "1.2");
+        const lockFormulas = isLockFormulasEnabled();
+        const sheets = context.workbook.worksheets;
+        sheets.load("items/name");
+        await context.sync();
+        const masterSheet = sheets.items.find((s) => s.name === MASTER_SHEET_NAME);
+        for (const [name, st] of prevMap.entries()) {
+            const ws = sheets.items.find((s) => s.name === name);
+            if (ws)
+                writeClientSheetBatched(ws, st, supportsProtection, supportsAutofit, lockFormulas);
+        }
+        const allClients = Array.from(prevMap.values());
+        if (masterSheet)
+            writeMasterOverviewBatched(masterSheet, allClients, supportsProtection, supportsAutofit, lockFormulas, false);
+        await context.sync();
+        return { ok: true, message: "Reverted last action across all client passbooks." };
     });
 }
 async function syncFromManualExcelEdits() {
@@ -1150,7 +1114,6 @@ async function syncFromManualExcelEdits() {
         sheets.load("items/name");
         await context.sync();
         const masterSheet = sheets.items.find((s) => s.name === MASTER_SHEET_NAME);
-        const taxSheet = sheets.items.find((s) => s.name === TAX_SHEET_NAME);
         const clientSheets = sheets.items.filter((s) => isClientSheetName(s.name));
         if (clientSheets.length === 0)
             return;
@@ -1169,9 +1132,6 @@ async function syncFromManualExcelEdits() {
         }
         if (masterSheet) {
             writeMasterOverviewBatched(masterSheet, allClients, supportsProtection, supportsAutofit, lockFormulas, false);
-        }
-        if (taxSheet) {
-            writeTaxSummaryBatched(taxSheet, allClients, supportsProtection, supportsAutofit, lockFormulas);
         }
         isSyncingFromCode = true;
         try {
@@ -1204,10 +1164,10 @@ async function registerExcelAutoSyncListeners() {
                             void refreshClientDropdown();
                             const badge = document.getElementById("status-excel");
                             if (badge)
-                                badge.textContent = "Excel Live-Synced ✓";
+                                badge.textContent = "Passbook Synced ✓";
                         }
                         catch {
-                            // ignore transient edit conflicts while user is typing
+                            // ignore
                         }
                     }, 700);
                 });
@@ -1216,7 +1176,7 @@ async function registerExcelAutoSyncListeners() {
         });
     }
     catch {
-        // Graceful fallback if host doesn't support onChanged
+        // fallback
     }
 }
 async function listClientSheetNames() {
@@ -1235,7 +1195,7 @@ async function generateWhatsAppStatement(clientName) {
         const targetName = clientName || sheets.items.map((s) => s.name).find(isClientSheetName) || "";
         const ws = sheets.items.find((s) => s.name === targetName);
         if (!ws)
-            return { ok: false, text: "No client sheet found to generate WhatsApp statement." };
+            return { ok: false, text: "No client passbook found to generate statement." };
         const ur = ws.getUsedRangeOrNullObject();
         ur.load("values");
         await context.sync();
@@ -1244,78 +1204,31 @@ async function generateWhatsAppStatement(clientName) {
         const active = st.holdings.filter((h) => h.leftoverShares > 0);
         const recentLogs = st.logs.slice(-5).reverse();
         const lines = [
-            `*KhataFolio AI — ${st.sheetName} Portfolio Statement*`,
-            `Free Cash: ${formatINR(st.availableCash)}`,
-            `Unsettled T+1: ${formatINR(st.unsettledT1Cash)}`,
-            `Invested: ${formatINR(st.totalInvested)} | Mkt Value: ${formatINR(st.marketValue)}`,
-            `Unrealized Margin: ${formatINR(st.unrealizedMargin)} | Realized P&L: ${formatINR(st.realizedPnl)}`,
-            `Net Account P&L: ${formatINR(st.overallNetPnl)}`,
+            `*KhataFolio AI — ${st.sheetName} Passbook Statement*`,
+            `Available Cash Balance: ${formatINR(st.availableCash)}`,
+            `Total Invested Cost: ${formatINR(st.totalInvested)}`,
+            `Realized Profit / Loss: ${formatINR(st.realizedPnl)}`,
+            `Net Account Position: ${formatINR(st.overallNetPnl)}`,
             "",
-            `*Active Holdings (${active.length}):*`,
+            `*Active Stock Holdings (${active.length}):*`,
             ...(active.length
-                ? active.map((h) => `• ${h.asset}: ${h.leftoverShares} sh @ Avg ${formatINR(h.avgBuyPrice)} | LTP ${formatINR(h.livePrice)} | ${h.marginText}`)
-                : ["• None"]),
+                ? active.map((h) => `• ${h.asset}: ${h.leftoverShares} shares (Invested: ${formatINR(h.investedCostBasis)} @ Avg ${formatINR(h.avgBuyPrice)})`)
+                : ["• No shares held"]),
             "",
-            `*Recent Activity:*`,
+            `*Recent Passbook Entries:*`,
             ...(recentLogs.length
                 ? recentLogs.map((l) => `• [${l.exactDateTime}] ${l.action} ${l.asset} ${l.qty ? `${l.qty} @ ${formatINR(Number(l.price))}` : formatINR(l.cashInOut)}`)
-                : ["• No trades logged yet"]),
+                : ["• No entries logged yet"]),
         ];
         return { ok: true, text: lines.join("\n") };
     });
 }
-async function performUndo() {
-    const prevMap = undoStack.pop();
-    if (!prevMap)
-        return { ok: false, message: "Nothing to undo." };
-    return Excel.run(async (context) => {
-        const supportsAutofit = Office.context.requirements.isSetSupported("ExcelApi", "1.2");
-        const supportsProtection = Office.context.requirements.isSetSupported("ExcelApi", "1.2");
-        const lockFormulas = isLockFormulasEnabled();
-        const sheets = context.workbook.worksheets;
-        sheets.load("items/name");
-        await context.sync();
-        const masterSheet = sheets.items.find((s) => s.name === MASTER_SHEET_NAME);
-        const taxSheet = sheets.items.find((s) => s.name === TAX_SHEET_NAME);
-        for (const [name, st] of prevMap.entries()) {
-            const ws = sheets.items.find((s) => s.name === name);
-            if (ws)
-                writeClientSheetBatched(ws, st, supportsProtection, supportsAutofit, lockFormulas);
-        }
-        const allClients = Array.from(prevMap.values());
-        if (masterSheet)
-            writeMasterOverviewBatched(masterSheet, allClients, supportsProtection, supportsAutofit, lockFormulas, false);
-        if (taxSheet)
-            writeTaxSummaryBatched(taxSheet, allClients, supportsProtection, supportsAutofit, lockFormulas);
-        await context.sync();
-        return { ok: true, message: "Reverted last action across all client sheets." };
-    });
-}
-async function applyProtectionAcrossWorkbook(lock) {
-    await Excel.run(async (context) => {
-        if (!Office.context.requirements.isSetSupported("ExcelApi", "1.2"))
-            return;
-        const sheets = context.workbook.worksheets;
-        sheets.load("items/name");
-        await context.sync();
-        for (const s of sheets.items) {
-            if (lock)
-                s.protection.protect({ allowInsertRows: false, allowDeleteRows: false, allowFormatCells: true });
-            else
-                s.protection.unprotect();
-        }
-        await context.sync();
-    });
-}
-// ============================================================================
-// Local CSV Contract Note Parser (Zero AI API Calls)
-// ============================================================================
 function parseCsvCommands(csvText) {
     const lines = csvText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     const cmds = [];
     for (const line of lines) {
         if (/^client\s*,/i.test(line))
-            continue; // skip header
+            continue;
         const cols = line.split(",").map((c) => c.trim());
         if (cols.length < 4)
             continue;
@@ -1333,7 +1246,7 @@ function parseCsvCommands(csvText) {
     return cmds;
 }
 // ============================================================================
-// UI Wiring & Safe DOM Rendering (XSS-Safe)
+// UI Wiring
 // ============================================================================
 function appendMessage(kind, text, title) {
     const feed = document.getElementById("chat-feed");
@@ -1363,12 +1276,10 @@ function refreshStatusBadges() {
     }
     const lockBtn = document.getElementById("btn-toggle-lock");
     const lockIcon = document.getElementById("lock-icon");
-    const lockLabel = document.getElementById("lock-label");
     const locked = isLockFormulasEnabled();
-    if (lockBtn && lockIcon && lockLabel) {
+    if (lockBtn && lockIcon) {
         lockBtn.classList.toggle("active", locked);
         lockIcon.textContent = locked ? "🔒" : "🔓";
-        lockLabel.textContent = locked ? "Locked" : "Lock";
     }
     const ttsBtn = document.getElementById("btn-toggle-tts");
     const ttsIcon = document.getElementById("tts-icon");
@@ -1391,7 +1302,7 @@ async function refreshClientDropdown() {
         select.textContent = "";
         const def = document.createElement("option");
         def.value = "";
-        def.textContent = names.length ? "Select Client…" : "No Clients";
+        def.textContent = names.length ? "Client…" : "No Clients";
         select.appendChild(def);
         for (const n of names) {
             const opt = document.createElement("option");
@@ -1405,7 +1316,7 @@ async function refreshClientDropdown() {
             select.value = names[0];
     }
     catch {
-        // ignore in non-Excel preview
+        // ignore
     }
 }
 function setupVoiceInput(textarea) {
@@ -1464,6 +1375,13 @@ Office.onReady((info) => {
     const inputOther = document.getElementById("input-other-pct");
     const inputCommand = document.getElementById("input-command");
     const btnSend = document.getElementById("btn-send");
+    // Image scanning elements
+    const btnAttachImg = document.getElementById("btn-attach-img");
+    const inputImgFile = document.getElementById("input-img-file");
+    const imgPreviewBar = document.getElementById("image-preview-bar");
+    const imgPreviewThumb = document.getElementById("img-preview-thumb");
+    const previewFilename = document.getElementById("preview-filename");
+    const btnRemoveImg = document.getElementById("btn-remove-img");
     const stored = getStoredApiKey();
     if (inputKey)
         inputKey.value = stored.key;
@@ -1484,8 +1402,39 @@ Office.onReady((info) => {
             void refreshClientDropdown();
         });
     }
+    // Image Attachment & Scanner Handler
+    btnAttachImg?.addEventListener("click", () => {
+        inputImgFile?.click();
+    });
+    inputImgFile?.addEventListener("change", () => {
+        const file = inputImgFile.files?.[0];
+        if (!file)
+            return;
+        attachedImageMime = file.type || "image/png";
+        const reader = new FileReader();
+        reader.onload = () => {
+            const resultStr = String(reader.result || "");
+            const commaIdx = resultStr.indexOf(",");
+            attachedImageBase64 = commaIdx !== -1 ? resultStr.slice(commaIdx + 1) : resultStr;
+            if (imgPreviewThumb)
+                imgPreviewThumb.src = resultStr;
+            if (previewFilename)
+                previewFilename.textContent = file.name;
+            imgPreviewBar?.classList.remove("hidden");
+            inputCommand?.focus();
+        };
+        reader.readAsDataURL(file);
+    });
+    btnRemoveImg?.addEventListener("click", () => {
+        attachedImageBase64 = null;
+        attachedImageMime = null;
+        if (inputImgFile)
+            inputImgFile.value = "";
+        imgPreviewBar?.classList.add("hidden");
+    });
     document.getElementById("btn-toggle-settings")?.addEventListener("click", () => {
         csvDrawer?.classList.add("hidden");
+        settingsDrawer?.classList.add("hidden");
         settingsDrawer?.classList.toggle("hidden");
     });
     document.getElementById("btn-close-settings")?.addEventListener("click", () => settingsDrawer?.classList.add("hidden"));
@@ -1500,13 +1449,6 @@ Office.onReady((info) => {
             return appendMessage("error", "Please paste a valid Google AI Studio API key.");
         saveApiKey(val, Boolean(chkSession?.checked));
         refreshStatusBadges();
-        void refreshClientDropdown();
-        void registerExcelAutoSyncListeners();
-        if (info.host === Office.HostType.Excel) {
-            void syncFromManualExcelEdits().then(() => {
-                void refreshClientDropdown();
-            });
-        }
         settingsDrawer?.classList.add("hidden");
         appendMessage("success", "API key saved locally.");
     });
@@ -1515,13 +1457,6 @@ Office.onReady((info) => {
         if (inputKey)
             inputKey.value = "";
         refreshStatusBadges();
-        void refreshClientDropdown();
-        void registerExcelAutoSyncListeners();
-        if (info.host === Office.HostType.Excel) {
-            void syncFromManualExcelEdits().then(() => {
-                void refreshClientDropdown();
-            });
-        }
         appendMessage("ai", "API key cleared.");
     });
     document.getElementById("btn-save-charges")?.addEventListener("click", () => {
@@ -1531,34 +1466,33 @@ Office.onReady((info) => {
             otherPct: parseNum(inputOther?.value),
         });
         settingsDrawer?.classList.add("hidden");
-        appendMessage("success", "Brokerage, STT & GST/Stamp charges saved.");
+        appendMessage("success", "Brokerage & charges saved.");
     });
     document.getElementById("btn-toggle-tts")?.addEventListener("click", () => {
         setTtsEnabled(!isTtsEnabled());
         refreshStatusBadges();
-        void refreshClientDropdown();
-        void registerExcelAutoSyncListeners();
-        if (info.host === Office.HostType.Excel) {
-            void syncFromManualExcelEdits().then(() => {
-                void refreshClientDropdown();
-            });
-        }
         appendMessage("ai", `Voice Readback: ${isTtsEnabled() ? "ON" : "OFF"}`);
     });
     document.getElementById("btn-toggle-lock")?.addEventListener("click", async () => {
         const next = !isLockFormulasEnabled();
         setLockFormulasEnabled(next);
         refreshStatusBadges();
-        void refreshClientDropdown();
-        void registerExcelAutoSyncListeners();
-        if (info.host === Office.HostType.Excel) {
-            void syncFromManualExcelEdits().then(() => {
-                void refreshClientDropdown();
-            });
-        }
         try {
-            await applyProtectionAcrossWorkbook(next);
-            appendMessage("ai", next ? "Sheet protection enabled (Lock Formula Cells ON)." : "Sheet protection disabled.");
+            await Excel.run(async (context) => {
+                if (!Office.context.requirements.isSetSupported("ExcelApi", "1.2"))
+                    return;
+                const sheets = context.workbook.worksheets;
+                sheets.load("items/name");
+                await context.sync();
+                for (const s of sheets.items) {
+                    if (next)
+                        s.protection.protect({ allowInsertRows: false, allowDeleteRows: false, allowFormatCells: true });
+                    else
+                        s.protection.unprotect();
+                }
+                await context.sync();
+            });
+            appendMessage("ai", next ? "Sheet protection enabled." : "Sheet protection disabled.");
         }
         catch (err) {
             appendMessage("error", `Protection toggle error: ${err.message}`);
@@ -1567,28 +1501,7 @@ Office.onReady((info) => {
     document.getElementById("btn-undo")?.addEventListener("click", async () => {
         const res = await performUndo();
         refreshStatusBadges();
-        void refreshClientDropdown();
-        void registerExcelAutoSyncListeners();
-        if (info.host === Office.HostType.Excel) {
-            void syncFromManualExcelEdits().then(() => {
-                void refreshClientDropdown();
-            });
-        }
         appendMessage(res.ok ? "ai" : "error", res.message, "Undo");
-        if (res.ok)
-            speakFeedback(res.message);
-    });
-    document.getElementById("btn-settle-t1")?.addEventListener("click", async () => {
-        const res = await executeCommandBatch([{ operation: "SETTLE_T1" }]);
-        refreshStatusBadges();
-        void refreshClientDropdown();
-        void registerExcelAutoSyncListeners();
-        if (info.host === Office.HostType.Excel) {
-            void syncFromManualExcelEdits().then(() => {
-                void refreshClientDropdown();
-            });
-        }
-        appendMessage(res.ok ? "success" : "error", res.message, "T+1 Settlement");
         if (res.ok)
             speakFeedback(res.message);
     });
@@ -1603,7 +1516,7 @@ Office.onReady((info) => {
             }
             if (navigator.clipboard?.writeText) {
                 await navigator.clipboard.writeText(res.text);
-                appendMessage("success", `${res.text}\n\n(Copied to clipboard — ready to paste in WhatsApp!)`, "WhatsApp Statement Copied");
+                appendMessage("success", `${res.text}\n\n(Copied to clipboard — ready to send in WhatsApp!)`, "WhatsApp Statement Copied");
             }
             else {
                 appendMessage("ai", res.text, "WhatsApp Statement");
@@ -1633,16 +1546,11 @@ Office.onReady((info) => {
         if (cmds.length === 0)
             return appendMessage("error", "No valid CSV rows found.");
         csvDrawer?.classList.add("hidden");
+        settingsDrawer?.classList.add("hidden");
         try {
             const res = await executeCommandBatch(cmds);
             refreshStatusBadges();
             void refreshClientDropdown();
-            void registerExcelAutoSyncListeners();
-            if (info.host === Office.HostType.Excel) {
-                void syncFromManualExcelEdits().then(() => {
-                    void refreshClientDropdown();
-                });
-            }
             appendMessage(res.ok ? "success" : "error", res.message, `CSV Import (${cmds.length} rows)`);
             if (res.ok)
                 speakFeedback(`Imported ${cmds.length} trades.`);
@@ -1665,28 +1573,29 @@ Office.onReady((info) => {
         if (!inputCommand || !btnSend)
             return;
         const raw = inputCommand.value.trim();
-        if (!raw)
+        if (!raw && !attachedImageBase64)
             return;
         const { key } = getStoredApiKey();
         if (!key) {
             settingsDrawer?.classList.remove("hidden");
             return appendMessage("error", "Please add your Google AI Studio API key in Settings first.");
         }
-        appendMessage("user", raw);
+        const currentImg = attachedImageBase64;
+        const currentMime = attachedImageMime;
+        appendMessage("user", raw || "📷 [Portfolio Screenshot Attached]");
         inputCommand.value = "";
+        attachedImageBase64 = null;
+        attachedImageMime = null;
+        if (inputImgFile)
+            inputImgFile.value = "";
+        imgPreviewBar?.classList.add("hidden");
         btnSend.disabled = true;
         try {
-            const parsed = await parseCommandWithGemini(raw, key);
+            const parsed = await parseCommandWithGemini(raw, key, currentImg, currentMime);
             const res = await executeCommandBatch([parsed]);
             refreshStatusBadges();
             void refreshClientDropdown();
-            void registerExcelAutoSyncListeners();
-            if (info.host === Office.HostType.Excel) {
-                void syncFromManualExcelEdits().then(() => {
-                    void refreshClientDropdown();
-                });
-            }
-            appendMessage(resultKind(res.ok), res.message, res.ok ? parsed.operation : "Action Blocked");
+            appendMessage(res.ok ? "success" : "error", res.message, res.ok ? parsed.operation : "Action Blocked");
             speakFeedback(res.message);
         }
         catch (err) {
@@ -1705,6 +1614,3 @@ Office.onReady((info) => {
         }
     });
 });
-function resultKind(ok) {
-    return ok ? "success" : "error";
-}

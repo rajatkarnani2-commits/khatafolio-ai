@@ -3,160 +3,143 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>KhataFolio AI — Multi-Client Portfolio &amp; Cash Ledger Agent</title>
+  <title>KhataFolio</title>
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
   <link rel="stylesheet" href="taskpane.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Header -->
+    <!-- Executive Minimalist Header -->
     <header class="kf-header">
       <div class="kf-brand">
-        <img class="kf-logo-img" src="assets/logo.svg" alt="KhataFolio Logo" onerror="this.onerror=null; this.src='logo.svg';" />
-        <div class="kf-brand-text">
-          <h1 class="kf-title">KhataFolio AI</h1>
-          <span class="kf-badge">AGENT</span>
-        </div>
+        <img class="kf-logo-img" src="logo.svg" alt="KhataFolio" onerror="this.onerror=null; this.src='icon-32.png';" />
+        <span class="kf-title">KhataFolio</span>
       </div>
       <div class="kf-header-actions">
-        <button id="btn-undo" class="icon-btn" type="button" title="Undo Last Command" disabled>
-          <span>↩️</span>
-        </button>
-        <button id="btn-toggle-tts" class="icon-btn" type="button" title="Toggle Voice Readback">
-          <span id="tts-icon">🔇</span>
-        </button>
-        <button id="btn-toggle-lock" class="icon-btn" type="button" title="Toggle Lock Formula Cells">
-          <span id="lock-icon">🔓</span>
-        </button>
-        <button id="btn-toggle-settings" class="icon-btn" type="button" aria-expanded="false" title="Settings (API Key &amp; Charges)">
-          <span>⚙️</span>
-        </button>
+        <button id="btn-undo" class="icon-btn" type="button" title="Undo Last Entry" disabled>↩</button>
+        <button id="btn-toggle-tts" class="icon-btn" type="button" title="Voice Feedback"><span id="tts-icon">🔇</span></button>
+        <button id="btn-toggle-lock" class="icon-btn" type="button" title="Lock Formulas"><span id="lock-icon">🔓</span></button>
+        <button id="btn-toggle-settings" class="icon-btn" type="button" aria-expanded="false" title="Settings &amp; Tools">⚙</button>
       </div>
     </header>
 
-    <!-- Status Strip (Row 1: Status only) -->
+    <!-- Refined Telemetry Strip -->
     <div class="kf-status-bar">
-      <div class="status-left">
-        <span id="status-excel" class="status-pill status-warn">Connecting to Excel…</span>
+      <div class="status-group">
+        <span id="status-excel" class="status-pill status-warn">Connecting…</span>
       </div>
-      <div class="status-right">
-        <span id="status-key" class="status-pill status-warn">No API Key</span>
-      </div>
-    </div>
-
-    <!-- Actions Toolbar (Row 2: Dedicated quick tools, no overlap) -->
-    <div class="kf-toolbar">
-      <div class="toolbar-left">
-        <button id="btn-open-csv" class="tool-btn" type="button" title="Import Broker Contract Note CSV Locally">
-          <span>📄</span> CSV
-        </button>
-        <button id="btn-settle-t1" class="tool-btn" type="button" title="Settle all T+1 Unsettled Cash across clients">
-          <span>✅</span> Settle T+1
-        </button>
-      </div>
-      <div class="toolbar-right">
-        <div class="wa-input-group">
-          <select id="select-whatsapp-client" class="wa-select" title="Select client for WhatsApp statement" aria-label="Select client">
-            <option value="">Client…</option>
-          </select>
-          <button id="btn-whatsapp" class="wa-btn" type="button" title="Copy WhatsApp Statement to clipboard">
-            📲 Share
-          </button>
-        </div>
+      <div class="status-group">
+        <span id="status-key" class="status-pill status-warn">No Key</span>
       </div>
     </div>
 
-    <!-- Collapsible API Key & Charges Settings Drawer -->
+    <!-- Slide-over Drawer for Settings & Tools -->
     <section id="settings-drawer" class="kf-drawer hidden" aria-label="Settings">
       <div class="drawer-header">
-        <h2>API Key &amp; Brokerage Settings</h2>
+        <span class="drawer-title">Settings &amp; Tools</span>
         <button id="btn-close-settings" class="close-btn" type="button" aria-label="Close settings">✕</button>
       </div>
-      <p class="privacy-note">
-        <strong>Zero-Leakage Isolation:</strong> Your Gemini key stays strictly in your local Task Pane browser storage.
-        Only your short chat command is sent to <code>gemini-3.5-flash-lite</code> — never your Excel cells, balances, or client names.
-      </p>
-      <label class="field-label" for="input-api-key">Google AI Studio API Key</label>
-      <div class="key-input-row">
-        <input id="input-api-key" type="password" placeholder="Paste your Gemini API key…" autocomplete="off" spellcheck="false" />
-        <button id="btn-save-key" class="primary-btn" type="button">Save</button>
-      </div>
-      <div class="drawer-controls" style="margin-bottom: 10px;">
-        <label class="checkbox-label">
-          <input id="chk-session-only" type="checkbox" />
-          <span>Session-Only Mode (auto-wipes on close)</span>
-        </label>
-        <button id="btn-clear-key" class="danger-btn" type="button">Clear Key</button>
+
+      <!-- Gemini API Key -->
+      <div class="drawer-section">
+        <label class="field-label" for="input-api-key">Gemini API Key</label>
+        <div class="input-action-row">
+          <input id="input-api-key" type="password" placeholder="Paste API key…" autocomplete="off" spellcheck="false" />
+          <button id="btn-save-key" class="btn-solid" type="button">Save</button>
+        </div>
+        <div class="drawer-subrow">
+          <label class="checkbox-label">
+            <input id="chk-session-only" type="checkbox" />
+            <span>Session only (auto-clears on close)</span>
+          </label>
+          <button id="btn-clear-key" class="btn-text-danger" type="button">Clear</button>
+        </div>
       </div>
 
-      <div class="charges-grid">
-        <div>
-          <label class="field-label" for="input-brok-pct">Brokerage (%)</label>
-          <input id="input-brok-pct" type="number" step="0.01" min="0" value="0" />
+      <!-- Statutory Charges & Brokerage -->
+      <div class="drawer-section">
+        <label class="field-label">Charges &amp; Brokerage (%)</label>
+        <div class="charges-grid">
+          <div class="charge-col">
+            <span class="charge-label">Brokerage</span>
+            <input id="input-brok-pct" type="number" step="0.01" min="0" value="0" />
+          </div>
+          <div class="charge-col">
+            <span class="charge-label">STT</span>
+            <input id="input-stt-pct" type="number" step="0.01" min="0" value="0" />
+          </div>
+          <div class="charge-col">
+            <span class="charge-label">GST / Stamp</span>
+            <input id="input-other-pct" type="number" step="0.01" min="0" value="0" />
+          </div>
         </div>
-        <div>
-          <label class="field-label" for="input-stt-pct">STT (%)</label>
-          <input id="input-stt-pct" type="number" step="0.01" min="0" value="0" />
-        </div>
-        <div>
-          <label class="field-label" for="input-other-pct">GST/Stamp (%)</label>
-          <input id="input-other-pct" type="number" step="0.01" min="0" value="0" />
+        <button id="btn-save-charges" class="btn-outline" type="button" style="margin-top: 8px; width: 100%;">Save Charges</button>
+      </div>
+
+      <!-- WhatsApp Passbook Statement -->
+      <div class="drawer-section">
+        <label class="field-label">WhatsApp Passbook Summary</label>
+        <div class="input-action-row">
+          <select id="select-whatsapp-client" class="select-field">
+            <option value="">Select client…</option>
+          </select>
+          <button id="btn-whatsapp" class="btn-solid" type="button">Copy</button>
         </div>
       </div>
-      <div class="drawer-controls" style="margin-top: 6px;">
-        <span class="muted-hint">Set 0% for gross price logging; &gt;0% auto-deducts charges.</span>
-        <button id="btn-save-charges" class="primary-btn" type="button">Save Charges</button>
+
+      <!-- CSV Tradebook Import -->
+      <div class="drawer-section">
+        <label class="field-label">Import Tradebook CSV</label>
+        <input id="input-csv-file" type="file" accept=".csv,.txt" class="file-field" />
+        <textarea id="input-csv-text" rows="2" placeholder="Or paste trade rows here…"></textarea>
+        <button id="btn-run-csv" class="btn-outline" type="button" style="margin-top: 6px; width: 100%;">Import Trades</button>
       </div>
     </section>
 
-    <!-- Collapsible Local CSV Contract Note Import Drawer -->
-    <section id="csv-drawer" class="kf-drawer hidden" aria-label="Local CSV Import">
-      <div class="drawer-header">
-        <h2>Local Contract Note / CSV Import</h2>
-        <button id="btn-close-csv" class="close-btn" type="button" aria-label="Close CSV import">✕</button>
-      </div>
-      <p class="privacy-note">
-        <strong>100% Local Parsing:</strong> CSV files are parsed directly inside your browser—nothing is sent to Gemini.
-        Format: <code>Client,Action,Asset,Qty,Price,DateTime</code> (e.g. <code>Rajat,BUY,TATA MOTORS,100,780,01-Dec-2026 10:30 AM</code>).
-      </p>
-      <input id="input-csv-file" type="file" accept=".csv,.txt" style="margin-bottom: 6px; width: 100%; font-size: 11px;" />
-      <textarea id="input-csv-text" rows="3" placeholder="Or paste CSV rows here…"></textarea>
-      <div class="drawer-controls" style="margin-top: 6px;">
-        <span class="muted-hint">Supports BUY, SELL, FUNDS_IN, FUNDS_OUT</span>
-        <button id="btn-run-csv" class="primary-btn" type="button">Import Trades</button>
-      </div>
-    </section>
+    <!-- Hidden compatibility anchor -->
+    <div id="csv-drawer" class="hidden"></div>
 
-    <!-- Quick Action Chips -->
-    <div class="kf-chips" aria-label="Quick command templates">
-      <button class="chip" type="button" data-template="Create clients Raj, Rajat, Raghav, Krishna">+ Clients</button>
-      <button class="chip" type="button" data-template="Rajat deposited 500000">+ Funds</button>
-      <button class="chip" type="button" data-template="Bought Tata Motors at 780 at 11:15 AM — 300 Rajat, 250 Krishna, 200 Raghav">Bulk Buy</button>
-      <button class="chip" type="button" data-template="Rajat sold 250 Tata Motors at 820 at 3:00 PM">Sell</button>
-      <button class="chip" type="button" data-template="Update prices: Tata Motors 835, Reliance 2980">Batch LTP</button>
-      <button class="chip" type="button" data-template="Set target 900 and stop loss 740 for Rajat Tata Motors">Target/SL</button>
-      <button class="chip" type="button" data-template="Limit order: Rajat buy 100 TCS at 3900">Limit Order</button>
-      <button class="chip" type="button" data-template="Generate statement for Rajat">Statement</button>
-      <button class="chip" type="button" data-template="Kis ke paas 50,000 se zyada free cash hai?">Query Cash</button>
-    </div>
-
-    <!-- Chat / Activity Feed -->
+    <!-- Activity Feed -->
     <main id="chat-feed" class="kf-chat-feed" aria-live="polite">
-      <div class="msg msg-system">
-        <div class="msg-title">Namaste! KhataFolio AI is ready.</div>
-        <div class="msg-body">Type or speak in Hindi, Hinglish, or English. Now includes FIFO STCG/LTCG Tax Summary, Target/SL alerts, Limit Order Book, T+1 Settlement, CSV Import &amp; Undo!</div>
+      <div class="kf-welcome-card">
+        <div class="welcome-heading">Client Passbook &amp; Holdings</div>
+        <div class="welcome-subtext">Record trades, funds, or attach broker portfolio screenshots to update ledgers.</div>
       </div>
     </main>
 
-    <!-- Composer Bar -->
-    <footer class="kf-composer">
-      <button id="btn-mic" class="mic-btn" type="button" title="Voice Input (Hindi / English — hi-IN)">
-        🎙️
-      </button>
-      <textarea id="input-command" rows="2" placeholder="Type or speak trade, limit order, price update, statement, or query…"></textarea>
-      <button id="btn-send" class="send-btn" type="button" title="Execute Command">
-        Send
-      </button>
+    <!-- Attached Image Scan Bar -->
+    <div id="image-preview-bar" class="kf-img-preview-bar hidden">
+      <div class="preview-card">
+        <img id="img-preview-thumb" src="" alt="Screenshot" />
+        <div class="preview-meta">
+          <span id="preview-filename" class="preview-name">portfolio.png</span>
+          <span class="preview-tag">Ready to scan</span>
+        </div>
+        <button id="btn-remove-img" class="btn-icon-subtle" type="button" title="Remove">✕</button>
+      </div>
+    </div>
+
+    <!-- Hidden Image Input -->
+    <input id="input-img-file" type="file" accept="image/*" class="hidden" />
+
+    <!-- Docked Input Capsule -->
+    <footer class="kf-footer">
+      <div class="kf-input-capsule">
+        <textarea id="input-command" rows="1" placeholder="Log trade, deposit, or attach screenshot…"></textarea>
+        <div class="capsule-tools">
+          <div class="tools-left">
+            <button id="btn-attach-img" class="capsule-btn" type="button" title="Attach Portfolio Screenshot">
+              📷
+            </button>
+            <button id="btn-mic" class="capsule-btn" type="button" title="Voice Input">
+              🎙️
+            </button>
+          </div>
+          <button id="btn-send" class="btn-submit" type="button">
+            Send
+          </button>
+        </div>
+      </div>
     </footer>
   </div>
 

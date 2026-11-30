@@ -10,11 +10,12 @@
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="KhataFolio AI"/>
   <Description DefaultValue="Multi-Client Portfolio &amp; Cash Ledger Agent for Indian Stock Brokers and Traders."/>
-  <IconUrl DefaultValue="https://rajatkarnani2-commits.github.io/khatafolio-ai/assets/icon-32.png"/>
-  <HighResolutionIconUrl DefaultValue="https://rajatkarnani2-commits.github.io/khatafolio-ai/assets/icon-80.png"/>
+  <IconUrl DefaultValue="https://rajatkarnani2-commits.github.io/khatafolio-ai/icon-32.png"/>
+  <HighResolutionIconUrl DefaultValue="https://rajatkarnani2-commits.github.io/khatafolio-ai/icon-80.png"/>
   <SupportUrl DefaultValue="https://rajatkarnani2-commits.github.io/khatafolio-ai/taskpane.html"/>
   <AppDomains>
     <AppDomain>https://generativelanguage.googleapis.com</AppDomain>
+    <AppDomain>https://rajatkarnani2-commits.github.io</AppDomain>
   </AppDomains>
   <Hosts>
     <Host Name="Workbook"/>
@@ -70,9 +71,9 @@
     </Hosts>
     <Resources>
       <bt:Images>
-        <bt:Image id="Icon.16x16" DefaultValue="https://rajatkarnani2-commits.github.io/khatafolio-ai/assets/icon-16.png"/>
-        <bt:Image id="Icon.32x32" DefaultValue="https://rajatkarnani2-commits.github.io/khatafolio-ai/assets/icon-32.png"/>
-        <bt:Image id="Icon.80x80" DefaultValue="https://rajatkarnani2-commits.github.io/khatafolio-ai/assets/icon-80.png"/>
+        <bt:Image id="Icon.16x16" DefaultValue="https://rajatkarnani2-commits.github.io/khatafolio-ai/icon-16.png"/>
+        <bt:Image id="Icon.32x32" DefaultValue="https://rajatkarnani2-commits.github.io/khatafolio-ai/icon-32.png"/>
+        <bt:Image id="Icon.80x80" DefaultValue="https://rajatkarnani2-commits.github.io/khatafolio-ai/icon-80.png"/>
       </bt:Images>
       <bt:Urls>
         <bt:Url id="GetStarted.LearnMoreUrl" DefaultValue="https://rajatkarnani2-commits.github.io/khatafolio-ai/taskpane.html"/>
