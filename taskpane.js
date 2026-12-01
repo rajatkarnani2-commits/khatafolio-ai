@@ -658,8 +658,12 @@ SMART REASONING RULES:
      - If user mentions specific buy lot ("from the 250 lot" / "jo 250 me liya tha"), set fromBuyPrice: 250.
    - ASSET TYPE IN BRACKETS: Always format assets cleanly with bracketed type:
      "TVS (Equity Share)", "Tata Motors (Equity Share)", "TVF (Mutual Fund)", "Gold Bees (ETF)", "Nifty 24500 CE (Option)", "Tata Motors FUT (Future)", "SGB (Bond)".
-   - INITIAL / CURRENT BALANCE & DEPOSITS:
-     - "initial balance of ravi is 20000" / "ravi ke account me 20000 opening balance rakho" -> operation: "SET_BALANCE".
+   - INITIAL VS CURRENT BALANCE & DEPOSITS (CRITICAL ACCOUNTING RULE):
+     - If user says "initial balance of ravi is 5000", "opening balance was 5000", "I forgot to tell you his initial cash balance was 5000", "starting cash 5000", "pehle uske paas 5000 the":
+       Set operation: "SET_BALANCE", balanceType: "INITIAL", amount: 5000!
+       IMPORTANT: Pass the raw initial amount (e.g. 5000) even if purchases (like ₹3,900) already exist in the ledger! KhataFolio automatically inserts ₹5,000 at the TOP of the ledger BEFORE existing trades and deducts the ₹3,900 purchase cleanly so leftover cash becomes ₹1,100!
+       In your "reply", clearly mention both the opening ₹5,000 and the remaining cash after deducting existing trades (e.g. ₹5,000 - ₹3,900 = ₹1,100).
+     - ONLY if user explicitly means current balance remaining RIGHT NOW after all trades ("current cash balance left right now is 5000", "abhi cash 5000 bacha hai"), set balanceType: "CURRENT"!
      - "ravi deposited 15000" / "50000 aur dale" -> operation: "FUNDS_IN".
      - "ravi withdrew 5000" / "nikale" -> operation: "FUNDS_OUT".
      - "transfer 10000 from Ravi to Rajat" -> operation: "TRANSFER", fromClient: "Ravi", toClient: "Rajat", amount: 10000.
@@ -676,7 +680,7 @@ SMART REASONING RULES:
 
 SUPPORTED OPERATIONS:
 - { "operation": "CREATE_CLIENTS", "clients": ["Ravi", "Rajat"] }
-- { "operation": "SET_BALANCE", "client": "Ravi", "amount": 20000, "date": "...", "time": "...", "explanation": "Initial cash balance" }
+- { "operation": "SET_BALANCE", "client": "Ravi", "amount": 5000, "balanceType": "INITIAL", "date": "...", "time": "...", "explanation": "Initial cash balance" }
 - { "operation": "FUNDS_IN" | "FUNDS_OUT", "client": "Ravi", "amount": 15000, "date": "...", "time": "...", "explanation": "..." }
 - { "operation": "TRANSFER", "fromClient": "Ravi", "toClient": "Rajat", "amount": 5000, "date": "...", "time": "..." }
 - { "operation": "BUY", "asset": "TVS (Equity Share)", "price": 250, "totalAmount": 12500, "date": "...", "time": "...", "allocations": [{ "client": "Ravi", "qty": 50 }] }
@@ -798,12 +802,23 @@ function reconstructLotsForHolding(asset, logs) {
     }
     return lots.filter((lot) => lot.qty > 0);
 }
-function formatTransactionTypeLabel(action, asset) {
+function formatTransactionTypeLabel(action, asset, holdingTimeline, detailedExplanation) {
     const act = (action || "").toUpperCase();
-    if (act === "FUNDS_IN")
+    if (act === "FUNDS_IN") {
+        if (holdingTimeline === "Opening Balance" || /initial|opening/i.test(detailedExplanation || "")) {
+            return "Opening Cash Balance";
+        }
+        if (holdingTimeline === "Balance Adjustment" || /balance adjustment|cash balance (set|updated)/i.test(detailedExplanation || "")) {
+            return "Cash Balance Adjustment";
+        }
         return "Cash Deposit";
-    if (act === "FUNDS_OUT")
+    }
+    if (act === "FUNDS_OUT") {
+        if (holdingTimeline === "Balance Adjustment" || /balance adjustment|cash balance (set|updated)/i.test(detailedExplanation || "")) {
+            return "Cash Balance Adjustment";
+        }
         return "Cash Withdrawal";
+    }
     if (act === "DIVIDEND")
         return `${formatAssetWithType(asset || "Stock")} Dividend`;
     if (act === "SPLIT" || act === "BONUS")
@@ -863,6 +878,14 @@ function parseClientSheetValues(sheetName, values) {
                 continue;
             if (action === "FUNDS_IN" || action === "FUNDS_OUT") {
                 asset = "CASH";
+                if (/opening|initial/i.test(rawType)) {
+                    holdingTimeline = "Opening Balance";
+                    detailedExplanation = "Initial cash balance";
+                }
+                else if (/adjustment/i.test(rawType)) {
+                    holdingTimeline = "Balance Adjustment";
+                    detailedExplanation = "Cash balance adjustment";
+                }
             }
             else {
                 asset = formatAssetWithType(rawType.replace(/\s+(Dividend|SPLIT|BONUS)$/i, ""));
@@ -1173,7 +1196,7 @@ function writeClientSheetBatched(sheet, state, supportsProtection, supportsAutof
                 sanitizeCellText(tDate),
                 sanitizeCellText(tTime),
                 sanitizeCellText(state.sheetName),
-                sanitizeCellText(formatTransactionTypeLabel(l.action, l.asset)),
+                sanitizeCellText(formatTransactionTypeLabel(l.action, l.asset, l.holdingTimeline, l.detailedExplanation)),
                 sanitizeCellText(l.action),
                 l.qty === "" ? "" : Number(l.qty) || 0,
                 l.price === "" ? "" : Number(l.price) || 0,
@@ -1580,7 +1603,7 @@ function rebuildClientStateFromLogs(cState, chargesCfg) {
                 leftoverShares: "",
                 runningCashBalance: fresh.availableCash,
                 holdingDays: "",
-                holdingTimeline: "Cash Ledger",
+                holdingTimeline: l.holdingTimeline || "Cash Ledger",
                 detailedExplanation: l.detailedExplanation || `${act} ${formatINR(amt)}`,
             });
         }
@@ -1791,13 +1814,17 @@ async function executeCommandBatch(commands) {
             else if (cmd.operation === "SET_BALANCE") {
                 const c = getClient(cmd.client || "", true);
                 const targetAmt = Math.abs(cmd.amount || 0);
-                const explanation = cmd.explanation ||
-                    (c.logs.length === 0 ? "Initial cash balance" : `Cash balance updated to ${formatINR(targetAmt)}`);
-                if (c.logs.length === 0) {
-                    c.availableCash = targetAmt;
-                    if (ts)
-                        c.lastActivity = ts;
-                    c.logs.push({
+                const explLower = (cmd.explanation || "").toLowerCase();
+                const isInitial = cmd.balanceType === "INITIAL" ||
+                    (!cmd.balanceType &&
+                        (c.logs.length === 0 || /initial|opening|start|forgot|was\b|pehle|shuru/i.test(explLower)));
+                if (isInitial) {
+                    // Remove any previous SET_BALANCE adjustment or old opening entry so initial balance cleanly sits at start of ledger
+                    c.logs = c.logs.filter((l) => !(l.asset === "CASH" &&
+                        (l.holdingTimeline === "Opening Balance" ||
+                            l.holdingTimeline === "Balance Adjustment" ||
+                            /initial cash balance|opening cash balance|cash balance (set|updated)/i.test(l.detailedExplanation || ""))));
+                    c.logs.unshift({
                         date: dateStr,
                         time: timeStr,
                         exactDateTime: ts,
@@ -1809,13 +1836,20 @@ async function executeCommandBatch(commands) {
                         brokerage: 0,
                         cashInOut: targetAmt,
                         leftoverShares: "",
-                        runningCashBalance: c.availableCash,
+                        runningCashBalance: targetAmt,
                         holdingDays: "",
-                        holdingTimeline: "Cash Ledger",
-                        detailedExplanation: explanation,
+                        holdingTimeline: "Opening Balance",
+                        detailedExplanation: "Initial cash balance",
                     });
+                    rebuildClientStateFromLogs(c, chargesCfg);
+                    if (c.availableCash < 0)
+                        alerts.push(`Margin alert: ${c.sheetName} cash is ${formatINR(c.availableCash)}`);
+                    summaryLines.push(c.logs.length > 1
+                        ? `${c.sheetName}: Initial cash balance set to ${formatINR(targetAmt)}. After deducting existing trades, available cash left is ${formatINR(c.availableCash)}.`
+                        : `${c.sheetName}: Initial cash balance set to ${formatINR(targetAmt)}.`);
                 }
                 else {
+                    // Explicit CURRENT balance update right now (after existing trades)
                     const diff = Math.round((targetAmt - c.availableCash) * 100) / 100;
                     if (diff !== 0) {
                         c.availableCash = targetAmt;
@@ -1835,15 +1869,15 @@ async function executeCommandBatch(commands) {
                             leftoverShares: "",
                             runningCashBalance: c.availableCash,
                             holdingDays: "",
-                            holdingTimeline: "Cash Ledger",
-                            detailedExplanation: explanation,
+                            holdingTimeline: "Balance Adjustment",
+                            detailedExplanation: cmd.explanation || `Current cash balance set to ${formatINR(targetAmt)}`,
                         });
                     }
+                    recalculateClientSummary(c);
+                    if (c.availableCash < 0)
+                        alerts.push(`Margin alert: ${c.sheetName} cash is ${formatINR(c.availableCash)}`);
+                    summaryLines.push(`${c.sheetName}: Current cash balance updated to ${formatINR(c.availableCash)}.`);
                 }
-                recalculateClientSummary(c);
-                if (c.availableCash < 0)
-                    alerts.push(`Margin alert: ${c.sheetName} cash is ${formatINR(c.availableCash)}`);
-                summaryLines.push(`${c.sheetName}: Available cash balance set to ${formatINR(c.availableCash)}`);
             }
             else if (cmd.operation === "TRANSFER") {
                 const src = getClient(cmd.fromClient || "");
