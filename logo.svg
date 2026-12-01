@@ -1,10 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-  <rect x="8" y="8" width="112" height="112" rx="28" fill="#0f172a"/>
-  <!-- Subtle inner ring -->
-  <rect x="8.5" y="8.5" width="111" height="111" rx="27.5" fill="none" stroke="#334155" stroke-width="1.5"/>
-  <!-- Minimalist geometric Rupee & Ledger mark in refined emerald/champagne -->
-  <path d="M42 38 L86 38" stroke="#10b981" stroke-width="7" stroke-linecap="round"/>
-  <path d="M42 52 L86 52" stroke="#10b981" stroke-width="7" stroke-linecap="round"/>
-  <path d="M52 38 L52 74 C52 82 72 82 74 74 L86 92" fill="none" stroke="#f1f5f9" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="88" cy="38" r="4" fill="#34d399"/>
+  <rect x="4" y="4" width="120" height="120" rx="22" fill="#0F172A" stroke="#334155" stroke-width="3"/>
+  <rect x="4" y="114" width="120" height="10" rx="4" fill="#10B981"/>
+  <path d="M 38 35 H 90 M 38 53 H 84 M 50 35 C 78 35 78 69 44 69 L 82 97" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
