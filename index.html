@@ -52,14 +52,15 @@
         </div>
 
         <div id="panel-windows" class="tab-panel hidden">
-          <p class="panel-note">Run this one-line PowerShell command to download <code>manifest.xml</code> into <code>C:\ExcelAddins</code>, share it locally, and print your catalog path:</p>
+          <p class="panel-note">Run this PowerShell command to download <code>manifest.xml</code> into <code>C:\ExcelAddins</code>, open the folder, and print your catalog path (no admin required):</p>
           <div class="code-box">
-            <code id="ps-snippet">$d="C:\ExcelAddins"; New-Item -ItemType Directory -Force $d | Out-Null; Invoke-WebRequest "https://raw.githubusercontent.com/rajatkarnani2-commits/khatafolio-ai/main/manifest.xml" -OutFile "$d\manifest.xml"; net share ExcelAddins=$d /GRANT:Everyone,READ 2>$null; Write-Host "\\$env:COMPUTERNAME\ExcelAddins"</code>
+            <code id="ps-snippet">$d="C:\ExcelAddins"; New-Item -ItemType Directory -Force $d | Out-Null; Invoke-WebRequest "https://raw.githubusercontent.com/rajatkarnani2-commits/khatafolio-ai/main/manifest.xml" -OutFile "$d\manifest.xml"; explorer.exe $d; Write-Host "\\$env:COMPUTERNAME\ExcelAddins"</code>
             <button id="btn-copy-ps" class="btn-copy" type="button">Copy</button>
           </div>
           <ol class="steps">
+            <li>In the Explorer window that opens, go up one level, right-click <code>C:\ExcelAddins</code> → <strong>Properties → Sharing → Share… → Share → Done</strong>.</li>
             <li>In Excel Desktop, go to <strong>File → Options → Trust Center → Trust Center Settings → Trusted Add-in Catalogs</strong>.</li>
-            <li>Paste <code>\\YOUR-PC-NAME\ExcelAddins</code> into <strong>Catalog Url</strong>, click <strong>Add catalog</strong>, check <strong>Show in Menu</strong>, click <strong>OK</strong>, and restart Excel.</li>
+            <li>Paste the printed <code>\\YOUR-PC-NAME\ExcelAddins</code> path into <strong>Catalog Url</strong>, click <strong>Add catalog</strong>, check <strong>Show in Menu</strong>, click <strong>OK</strong>, and restart Excel.</li>
             <li>Go to <strong>Home → Add-ins → More Add-ins → Shared Folder</strong>, choose <strong>KhataFolio</strong>, and click <strong>Add</strong>.</li>
           </ol>
         </div>
