@@ -905,10 +905,12 @@ async function getLiveWorkbookContextSnapshot() {
                 }));
                 return {
                     client: st.sheetName,
-                    availableCash: st.availableCash,
-                    totalInvested: st.totalInvested,
+                    netCapitalFunded: st.netCapitalFunded,
+                    availableCashToInvest: st.availableCash,
+                    capitalDeployedInHoldings: st.totalInvested,
                     realizedPnl: st.realizedPnl,
-                    netPosition: st.overallNetPnl,
+                    totalAccountEquity: st.overallNetPnl,
+                    activeSharesHeld: st.totalSharesHeld,
                     holdings: activeHoldings,
                     recentTransactions: recentTx,
                 };
@@ -1124,6 +1126,7 @@ function parseNum(v) {
 function buildEmptyClientState(sheetName) {
     return {
         sheetName,
+        netCapitalFunded: 0,
         availableCash: 0,
         totalInvested: 0,
         realizedPnl: 0,
@@ -1190,10 +1193,8 @@ function formatTransactionTypeLabel(action, asset, holdingTimeline, detailedExpl
         }
         return "Cash Withdrawal";
     }
-    if (act === "DIVIDEND")
-        return `${formatAssetWithType(asset || "Stock")} Dividend`;
-    if (act === "SPLIT" || act === "BONUS")
-        return `${formatAssetWithType(asset || "Stock")} ${act}`;
+    if (act === "DIVIDEND" || act === "SPLIT" || act === "BONUS")
+        return formatAssetWithType(asset || "Stock");
     return formatAssetWithType(asset);
 }
 function parseClientSheetValues(sheetName, values) {
@@ -1201,18 +1202,30 @@ function parseClientSheetValues(sheetName, values) {
     state.dirty = false;
     if (!values || values.length < 2)
         return state;
-    // Block 1: Rows 1-2 (Simplified Cash & Profit Position)
+    // Block 1: Rows 1-2 (Supports both 7-col financial summary and legacy 6-col summary)
+    const r1 = values[0] || [];
     const r2 = values[1] || [];
-    state.availableCash = parseNum(r2[1]);
-    state.totalInvested = parseNum(r2[2]);
-    state.realizedPnl = parseNum(r2[3]);
-    state.overallNetPnl = parseNum(r2[4]);
-    state.totalSharesHeld = parseNum(r2[5]);
+    const col1Hdr = String(r1[1] ?? "").trim().toLowerCase();
+    if (col1Hdr.includes("funded")) {
+        state.netCapitalFunded = parseNum(r2[1]);
+        state.availableCash = parseNum(r2[2]);
+        state.totalInvested = parseNum(r2[3]);
+        state.realizedPnl = parseNum(r2[4]);
+        state.overallNetPnl = parseNum(r2[5]);
+        state.totalSharesHeld = parseNum(r2[6]);
+    }
+    else {
+        state.availableCash = parseNum(r2[1]);
+        state.totalInvested = parseNum(r2[2]);
+        state.realizedPnl = parseNum(r2[3]);
+        state.overallNetPnl = parseNum(r2[4]);
+        state.totalSharesHeld = parseNum(r2[5]);
+    }
     // Detect Block 3 format from header row (Row 27 -> index 26)
     const hRow = values[BLOCK3_HEADER_ROW - 1] || [];
     const hCol2 = String(hRow[2] ?? "").trim().toLowerCase();
     const hCol4 = String(hRow[4] ?? "").trim().toLowerCase();
-    const isCleanSimple12Col = hCol2.includes("client") || hCol4.includes("buy / sell");
+    const isCleanSimple12Col = hCol2.includes("client") || hCol4.includes("buy / sell") || hCol4.includes("txn type");
     // Block 3: Clean Transactions Ledger (does NOT skip blank Date/Time rows!)
     for (let r = BLOCK3_START_ROW - 1; r < values.length; r++) {
         const row = values[r];
@@ -1405,6 +1418,13 @@ function parseClientSheetValues(sheetName, values) {
 function recalculateClientSummary(state) {
     let totalCost = 0;
     let totalShares = 0;
+    let netFunded = 0;
+    for (const l of state.logs) {
+        const act = (l.action || "").toUpperCase();
+        if (act === "FUNDS_IN" || act === "FUNDS_OUT") {
+            netFunded += Number(l.cashInOut) || 0;
+        }
+    }
     for (const h of state.holdings) {
         if (h.leftoverShares > 0) {
             if (h.lots.length > 0) {
@@ -1424,10 +1444,11 @@ function recalculateClientSummary(state) {
             h.investedCostBasis = 0;
         }
     }
+    state.netCapitalFunded = Math.round(netFunded * 100) / 100;
     state.totalInvested = Math.round(totalCost * 100) / 100;
     state.totalSharesHeld = totalShares;
-    // Net Account Position = Available Cash + Realized Profit
-    state.overallNetPnl = Math.round((state.availableCash + state.realizedPnl) * 100) / 100;
+    // Total Account Equity (at Cost) = Available Cash to Invest + Capital Deployed in Holdings
+    state.overallNetPnl = Math.round((state.availableCash + state.totalInvested) * 100) / 100;
     state.dirty = true;
 }
 function styleRange(range, fillColor, fontColor, bold = true) {
@@ -1471,37 +1492,54 @@ function writeClientSheetBatched(sheet, state, supportsProtection, supportsAutof
     if (supportsProtection)
         sheet.protection.unprotect();
     const chargesRate = Math.round(((chargesCfg.brokeragePct + chargesCfg.sttPct + chargesCfg.otherPct) / 100) * 100000) / 100000;
-    // Block 1: Account Summary (Rows 1-2, Range A1:F2)
-    const r1 = sheet.getRange("A1:F1");
-    r1.numberFormat = Array(1).fill(Array(6).fill("General"));
+    // Block 1: Account Financial Summary (Rows 1-2, Range A1:G2)
+    const r1 = sheet.getRange("A1:G1");
+    r1.numberFormat = Array(1).fill(Array(7).fill("General"));
     r1.values = [[
-            "Client", "Available Cash Balance (₹)", "Total Invested Cost (₹)",
-            "Realized Profit / Loss (₹)", "Net Account Position (₹)", "Total Shares Held",
+            "Client", "Net Capital Funded (₹)", "Available Cash to Invest (₹)",
+            "Capital Deployed in Holdings (₹)", "Realized Profit / Loss (₹)",
+            "Total Account Equity (₹)", "Active Shares Held",
         ]];
     styleRange(r1, HEADER_FILL, HEADER_FONT, true);
     // Set numberFormat BEFORE writing formulas so formulas NEVER become literal text strings!
-    sheet.getRange("A2:F2").numberFormat = [["@", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "#,##0"]];
+    sheet.getRange("A2:G2").numberFormat = [["@", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "#,##0"]];
     sheet.getRange("A2").values = [[sanitizeCellText(state.sheetName)]];
-    // Block 3 Col E = Buy/Sell, Col J = Cash In/Out
-    sheet.getRange("B2:F2").formulas = [[
+    // B2: Net Capital Funded, C2: Available Cash, D2: Capital Deployed in Holdings
+    sheet.getRange("B2:D2").formulas = [[
+            '=SUMIFS(J28:J2000,E28:E2000,"FUNDS_IN")+SUMIFS(J28:J2000,E28:E2000,"FUNDS_OUT")',
             "=SUM(J28:J2000)",
             "=SUM(F5:F25)",
-            '=B2+C2-SUMIFS(J28:J2000,E28:E2000,"FUNDS_IN")-SUMIFS(J28:J2000,E28:E2000,"FUNDS_OUT")',
-            "=B2+C2",
+        ]];
+    // E2: Exact FIFO Realized Profit / Loss (net of charges + dividends)
+    sheet.getRange("E2").values = [[Math.round((state.realizedPnl || 0) * 100) / 100]];
+    // F2: Total Account Equity (Cash + Holdings Cost), G2: Active Shares Held
+    sheet.getRange("F2:G2").formulas = [[
+            "=C2+D2",
             "=SUM(D5:D25)",
         ]];
-    applyBlackTableBorders(sheet.getRange("A1:F2"));
+    if (state.availableCash < 0)
+        styleRange(sheet.getRange("C2"), RED_FILL, RED_FONT, true);
+    else
+        styleRange(sheet.getRange("C2"), "#FFFFFF", "#16221C", true);
+    if (state.realizedPnl > 0)
+        styleRange(sheet.getRange("E2"), GREEN_FILL, GREEN_FONT, true);
+    else if (state.realizedPnl < 0)
+        styleRange(sheet.getRange("E2"), RED_FILL, RED_FONT, true);
+    else
+        styleRange(sheet.getRange("E2"), "#FFFFFF", "#16221C", false);
+    applyBlackTableBorders(sheet.getRange("A1:G2"));
     // Block 2: Stock Holdings & Holding Days (Rows 4-25, Range A4:L25)
     const r4 = sheet.getRange("A4:L4");
     r4.numberFormat = Array(1).fill(Array(12).fill("General"));
     r4.values = [[
-            "Share / Instrument", "Total Bought Qty", "Sold Qty", "Stock Left",
-            "Avg Buy Price (₹)", "Invested Cost (₹)", "First Buy Date", "First Buy Time",
+            "Stock / Instrument", "Bought / Credited Qty", "Sold Qty", "Current Qty Held",
+            "Avg Buy Price (₹)", "Capital Deployed (₹)", "First Buy Date", "First Buy Time",
             "Last Trade Date", "Last Trade Time", "Holding Days", "Position Status"
         ]];
     styleRange(r4, SUBHEADER_FILL, SUBHEADER_FONT, true);
     const b2Names = [];
-    const b2FormulasBF = [];
+    const b2FormulasBE = [];
+    const b2CostF = [];
     const b2DatesGJ = [];
     const b2FormulasKL = [];
     for (let i = 0; i < BLOCK2_MAX_ROWS; i++) {
@@ -1509,6 +1547,7 @@ function writeClientSheetBatched(sheet, state, supportsProtection, supportsAutof
         const h = state.holdings[i];
         if (h && h.asset) {
             b2Names.push([sanitizeCellText(h.asset)]);
+            b2CostF.push([h.leftoverShares > 0 ? Math.round(h.investedCostBasis * 100) / 100 : 0]);
             const fDate = h.firstBuyDate || (h.firstBuyTime ? splitDateAndTime(h.firstBuyTime).dateStr : "");
             const fTime = h.firstBuyTime ? splitDateAndTime(h.firstBuyTime).timeStr : "";
             const lDate = h.lastTradeDate || (h.lastTradeTime ? splitDateAndTime(h.lastTradeTime).dateStr : "");
@@ -1517,15 +1556,15 @@ function writeClientSheetBatched(sheet, state, supportsProtection, supportsAutof
         }
         else {
             b2Names.push([""]);
+            b2CostF.push([""]);
             b2DatesGJ.push(["", "", "", ""]);
         }
-        // Block 3: Col D=Instrument/Type, Col E=Buy/Sell, Col F=Qty, Col H=Total Gross Value
-        b2FormulasBF.push([
-            `=IF(A${rowNum}<>"",SUMIFS(F$28:F$2000,D$28:D$2000,A${rowNum},E$28:E$2000,"BUY"),"")`,
+        // Block 3: Col D=Instrument, Col E=Txn Type, Col F=Qty
+        b2FormulasBE.push([
+            `=IF(A${rowNum}<>"",SUMIFS(F$28:F$2000,D$28:D$2000,A${rowNum},E$28:E$2000,"BUY")+SUMIFS(F$28:F$2000,D$28:D$2000,A${rowNum},E$28:E$2000,"HOLDING_SCAN")+SUMIFS(F$28:F$2000,D$28:D$2000,A${rowNum},E$28:E$2000,"SPLIT")+SUMIFS(F$28:F$2000,D$28:D$2000,A${rowNum},E$28:E$2000,"BONUS"),"")`,
             `=IF(A${rowNum}<>"",SUMIFS(F$28:F$2000,D$28:D$2000,A${rowNum},E$28:E$2000,"SELL"),"")`,
             `=IF(A${rowNum}<>"",B${rowNum}-C${rowNum},"")`,
-            `=IF(AND(A${rowNum}<>"",B${rowNum}>0),ROUND(SUMIFS(H$28:H$2000,D$28:D$2000,A${rowNum},E$28:E$2000,"BUY")/B${rowNum},2),"")`,
-            `=IF(A${rowNum}<>"",ROUND(D${rowNum}*E${rowNum},2),"")`,
+            `=IF(AND(A${rowNum}<>"",D${rowNum}>0),ROUND(F${rowNum}/D${rowNum},2),"")`,
         ]);
         b2FormulasKL.push([
             `=IFERROR(IF(AND(A${rowNum}<>"",D${rowNum}>0,G${rowNum}<>""),MAX(0,INT(TODAY()-IF(ISNUMBER(G${rowNum}),G${rowNum},DATEVALUE(G${rowNum})))),IF(AND(A${rowNum}<>"",D${rowNum}=0,G${rowNum}<>"",I${rowNum}<>""),MAX(0,INT(IF(ISNUMBER(I${rowNum}),I${rowNum},DATEVALUE(I${rowNum}))-IF(ISNUMBER(G${rowNum}),G${rowNum},DATEVALUE(G${rowNum})))),"")),"")`,
@@ -1539,17 +1578,18 @@ function writeClientSheetBatched(sheet, state, supportsProtection, supportsAutof
     sheet.getRange(`G${BLOCK2_START_ROW}:J${BLOCK2_START_ROW + BLOCK2_MAX_ROWS - 1}`).numberFormat = Array(BLOCK2_MAX_ROWS).fill(["@", "@", "@", "@"]);
     sheet.getRange(`K${BLOCK2_START_ROW}:L${BLOCK2_START_ROW + BLOCK2_MAX_ROWS - 1}`).numberFormat = Array(BLOCK2_MAX_ROWS).fill(["#,##0", "General"]);
     sheet.getRange(`A${BLOCK2_START_ROW}:A${BLOCK2_START_ROW + BLOCK2_MAX_ROWS - 1}`).values = b2Names;
-    sheet.getRange(`B${BLOCK2_START_ROW}:F${BLOCK2_START_ROW + BLOCK2_MAX_ROWS - 1}`).formulas = b2FormulasBF;
+    sheet.getRange(`B${BLOCK2_START_ROW}:E${BLOCK2_START_ROW + BLOCK2_MAX_ROWS - 1}`).formulas = b2FormulasBE;
+    sheet.getRange(`F${BLOCK2_START_ROW}:F${BLOCK2_START_ROW + BLOCK2_MAX_ROWS - 1}`).values = b2CostF;
     sheet.getRange(`G${BLOCK2_START_ROW}:J${BLOCK2_START_ROW + BLOCK2_MAX_ROWS - 1}`).values = b2DatesGJ;
     sheet.getRange(`K${BLOCK2_START_ROW}:L${BLOCK2_START_ROW + BLOCK2_MAX_ROWS - 1}`).formulas = b2FormulasKL;
     applyBlackTableBorders(sheet.getRange(`A4:L${BLOCK2_START_ROW + BLOCK2_MAX_ROWS - 1}`));
-    // Block 3: Clean Simple 12-Column Ledger (Row 27+, Range A27:L...)
+    // Block 3: Clean 12-Column Transaction Ledger (Row 27+, Range A27:L...)
     const r27 = sheet.getRange(`A${BLOCK3_HEADER_ROW}:L${BLOCK3_HEADER_ROW}`);
     r27.numberFormat = Array(1).fill(Array(12).fill("General"));
     r27.values = [[
-            "Date", "Time", "Client Name", "Type of Transaction", "Buy / Sell", "Qty",
-            "Price (₹)", "Total Gross Trade Value (₹)", "Charged Brokerage (₹)",
-            "Cash In / Out (₹)", "Leftover Stock Qty", "Leftover Cash Balance (₹)",
+            "Date", "Time", "Client Name", "Particulars / Instrument", "Txn Type", "Qty",
+            "Rate / Amount (₹)", "Gross Trade Value (₹)", "Brokerage & Charges (₹)",
+            "Net Cash Flow (₹)", "Shares After Txn", "Closing Cash Balance (₹)",
         ]];
     styleRange(r27, HEADER_FILL, HEADER_FONT, true);
     if (state.logs.length > 0) {
@@ -1651,7 +1691,7 @@ async function updateMasterChartAsync(context, masterSheet, clientCount) {
         else {
             chart = masterSheet.charts.add(Excel.ChartType.columnClustered, chartRange, Excel.ChartSeriesBy.columns);
         }
-        chart.title.text = "Client Available Cash Balances (₹)";
+        chart.title.text = "Available Cash to Invest by Client (₹)";
         chart.legend.visible = false;
         chart.setPosition(`A${endRow + 3}`, `I${endRow + 22}`);
         try {
@@ -1704,12 +1744,12 @@ function writeMasterOverviewBatched(masterSheet, clients, supportsProtection, su
     if (supportsProtection)
         masterSheet.protection.unprotect();
     masterSheet.position = 0;
-    const hRange = masterSheet.getRange("A1:H1");
-    hRange.numberFormat = Array(1).fill(Array(8).fill("General"));
+    const hRange = masterSheet.getRange("A1:I1");
+    hRange.numberFormat = Array(1).fill(Array(9).fill("General"));
     hRange.values = [[
-            "Client Sheet", "Available Cash Balance (₹)", "Total Invested Cost (₹)",
-            "Realized Profit / Loss (₹)", "Net Account Position (₹)", "Available Count",
-            "Last Activity Date", "Last Activity Time",
+            "Client", "Available Cash to Invest (₹)", "Capital Deployed in Holdings (₹)",
+            "Realized Profit / Loss (₹)", "Total Account Equity (₹)", "Net Capital Funded (₹)",
+            "Active Positions", "Last Activity Date", "Last Activity Time",
         ]];
     styleRange(hRange, HEADER_FILL, HEADER_FONT, true);
     if (clients.length > 0) {
@@ -1718,10 +1758,11 @@ function writeMasterOverviewBatched(masterSheet, clients, supportsProtection, su
         const formulas = clients.map((c) => {
             const safeSheet = escapeSheetFormulaName(c.sheetName);
             return [
-                `='${safeSheet}'!B2`,
                 `='${safeSheet}'!C2`,
                 `='${safeSheet}'!D2`,
                 `='${safeSheet}'!E2`,
+                `='${safeSheet}'!F2`,
+                `='${safeSheet}'!B2`,
                 `=COUNTIF('${safeSheet}'!D5:D25, ">0")`,
             ];
         });
@@ -1730,17 +1771,17 @@ function writeMasterOverviewBatched(masterSheet, clients, supportsProtection, su
             return [sanitizeCellText(dt.dateStr), sanitizeCellText(dt.timeStr)];
         });
         masterSheet.getRange(`A2:A${endRow}`).numberFormat = Array(clients.length).fill(["@"]);
-        masterSheet.getRange(`B2:E${endRow}`).numberFormat = Array(clients.length).fill([
-            "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00",
+        masterSheet.getRange(`B2:F${endRow}`).numberFormat = Array(clients.length).fill([
+            "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00",
         ]);
-        masterSheet.getRange(`F2:F${endRow}`).numberFormat = Array(clients.length).fill(["#,##0"]);
-        masterSheet.getRange(`G2:H${endRow}`).numberFormat = Array(clients.length).fill(["@", "@"]);
+        masterSheet.getRange(`G2:G${endRow}`).numberFormat = Array(clients.length).fill(["#,##0"]);
+        masterSheet.getRange(`H2:I${endRow}`).numberFormat = Array(clients.length).fill(["@", "@"]);
         masterSheet.getRange(`A2:A${endRow}`).values = names;
-        masterSheet.getRange(`B2:F${endRow}`).formulas = formulas;
-        masterSheet.getRange(`G2:H${endRow}`).values = datesAndTimes;
-        applyBlackTableBorders(masterSheet.getRange(`A1:H${endRow}`));
+        masterSheet.getRange(`B2:G${endRow}`).formulas = formulas;
+        masterSheet.getRange(`H2:I${endRow}`).values = datesAndTimes;
+        applyBlackTableBorders(masterSheet.getRange(`A1:I${endRow}`));
         try {
-            masterSheet.getRange(`A${endRow + 1}:H100`).clear(Excel.ClearApplyTo.all);
+            masterSheet.getRange(`A${endRow + 1}:I100`).clear(Excel.ClearApplyTo.all);
         }
         catch {
             // ignore
@@ -1748,20 +1789,20 @@ function writeMasterOverviewBatched(masterSheet, clients, supportsProtection, su
     }
     else {
         masterSheet.getRange("A2:A2").numberFormat = [["@"]];
-        masterSheet.getRange("B2:E2").numberFormat = [["₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00"]];
-        masterSheet.getRange("F2:F2").numberFormat = [["#,##0"]];
-        masterSheet.getRange("G2:H2").numberFormat = [["@", "@"]];
-        masterSheet.getRange("A2:H2").values = [["— (Awaiting Clients)", 0, 0, 0, 0, 0, "—", "—"]];
-        applyBlackTableBorders(masterSheet.getRange("A1:H2"));
+        masterSheet.getRange("B2:F2").numberFormat = [["₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00", "₹#,##0.00"]];
+        masterSheet.getRange("G2:G2").numberFormat = [["#,##0"]];
+        masterSheet.getRange("H2:I2").numberFormat = [["@", "@"]];
+        masterSheet.getRange("A2:I2").values = [["— (Awaiting Clients)", 0, 0, 0, 0, 0, 0, "—", "—"]];
+        applyBlackTableBorders(masterSheet.getRange("A1:I2"));
         try {
-            masterSheet.getRange("A3:H100").clear(Excel.ClearApplyTo.all);
+            masterSheet.getRange("A3:I100").clear(Excel.ClearApplyTo.all);
         }
         catch {
             // ignore
         }
     }
     if (supportsAutofit)
-        masterSheet.getRange("A:H").format.autofitColumns();
+        masterSheet.getRange("A:I").format.autofitColumns();
     if (supportsProtection && lockFormulas) {
         masterSheet.protection.protect({ allowInsertRows: false, allowDeleteRows: false, allowFormatCells: true });
     }
@@ -2030,11 +2071,43 @@ function rebuildClientStateFromLogs(cState, chargesCfg) {
                 runningCashBalance: fresh.availableCash,
             });
         }
+        else if (act === "SPLIT" || act === "BONUS") {
+            const pos = fresh.holdings.find((h) => h.asset === l.asset && h.leftoverShares > 0);
+            const addedQty = Number(l.qty) || 0;
+            if (pos && addedQty > 0) {
+                const oldQ = pos.leftoverShares;
+                const newQ = oldQ + addedQty;
+                const factor = newQ / oldQ;
+                pos.leftoverShares = newQ;
+                pos.totalBought = Math.floor(pos.totalBought * factor);
+                pos.avgBuyPrice = Math.round((pos.avgBuyPrice / factor) * 100) / 100;
+                pos.lots.forEach((lot) => {
+                    lot.qty = Math.floor(lot.qty * factor);
+                    lot.buyPrice = Math.round((lot.buyPrice / factor) * 100) / 100;
+                });
+                if (dateStr)
+                    pos.lastTradeDate = dateStr;
+                if (timeStr)
+                    pos.lastTradeTime = timeStr;
+                if (ts)
+                    fresh.lastActivity = ts;
+                fresh.logs.push({
+                    ...l,
+                    cashInOut: 0,
+                    leftoverShares: newQ,
+                    runningCashBalance: fresh.availableCash,
+                });
+            }
+            else {
+                fresh.logs.push(l);
+            }
+        }
         else {
             fresh.logs.push(l);
         }
     }
     recalculateClientSummary(fresh);
+    cState.netCapitalFunded = fresh.netCapitalFunded;
     cState.availableCash = fresh.availableCash;
     cState.totalInvested = fresh.totalInvested;
     cState.realizedPnl = fresh.realizedPnl;
@@ -2454,7 +2527,7 @@ async function executeCommandBatch(commands) {
                         price: buyPrice,
                         grossValue: Math.round(qty * buyPrice * 100) / 100,
                         brokerage: 0,
-                        cashInOut: -Math.round(qty * buyPrice * 100) / 100,
+                        cashInOut: 0,
                         leftoverShares: pos.leftoverShares,
                         runningCashBalance: c.availableCash,
                         holdingDays: dateStr ? 0 : "",
@@ -2471,7 +2544,7 @@ async function executeCommandBatch(commands) {
                 if (!c)
                     return { ok: false, message: `Client "${cmd.client}" not found.` };
                 statementClientTarget = c.sheetName;
-                summaryLines.push(`${c.sheetName} Summary — Cash: ${formatINR(c.availableCash)} | Invested: ${formatINR(c.totalInvested)} | Realized P&L: ${formatINR(c.realizedPnl)} | Net Position: ${formatINR(c.overallNetPnl)}`);
+                summaryLines.push(`${c.sheetName} Summary — Available Cash: ${formatINR(c.availableCash)} | Capital Deployed: ${formatINR(c.totalInvested)} | Realized P&L: ${formatINR(c.realizedPnl)} | Total Equity: ${formatINR(c.overallNetPnl)}`);
             }
             else if (cmd.operation === "DIVIDEND") {
                 const asset = normalizeAssetName(cmd.asset || "", knownAssets);
@@ -2569,14 +2642,14 @@ async function executeCommandBatch(commands) {
                     }
                     return {
                         ok: true,
-                        message: `${c.sheetName} — Available Cash: ${formatINR(c.availableCash)} | Invested: ${formatINR(c.totalInvested)} | Realized P&L: ${formatINR(c.realizedPnl)}\n` +
+                        message: `${c.sheetName} — Available Cash: ${formatINR(c.availableCash)} | Capital Deployed: ${formatINR(c.totalInvested)} | Realized P&L: ${formatINR(c.realizedPnl)} | Total Equity: ${formatINR(c.overallNetPnl)}\n` +
                             (active.length ? active.map((h) => `• ${h.asset}: ${h.leftoverShares} left @ Avg ${formatINR(h.avgBuyPrice)}`).join("\n") : "No active stock holdings."),
                     };
                 }
                 return {
                     ok: true,
                     message: clients.length
-                        ? clients.map((c) => `• ${c.sheetName}: Cash ${formatINR(c.availableCash)} | Invested ${formatINR(c.totalInvested)} | P&L ${formatINR(c.realizedPnl)}`).join("\n")
+                        ? clients.map((c) => `• ${c.sheetName}: Available Cash ${formatINR(c.availableCash)} | Capital Deployed ${formatINR(c.totalInvested)} | Realized P&L ${formatINR(c.realizedPnl)} | Equity ${formatINR(c.overallNetPnl)}`).join("\n")
                         : "No client sheets created yet.",
                 };
             }
@@ -2880,15 +2953,16 @@ async function generateWhatsAppStatement(clientName) {
         const active = st.holdings.filter((h) => h.leftoverShares > 0);
         const recentLogs = st.logs.slice(-5).reverse();
         const lines = [
-            `*KhataFolio AI — ${st.sheetName} Passbook Statement*`,
-            `Available Cash Balance: ${formatINR(st.availableCash)}`,
-            `Total Invested Cost: ${formatINR(st.totalInvested)}`,
+            `*KhataFolio — ${st.sheetName} Passbook Statement*`,
+            `Net Capital Funded: ${formatINR(st.netCapitalFunded)}`,
+            `Available Cash to Invest: ${formatINR(st.availableCash)}`,
+            `Capital Deployed in Holdings: ${formatINR(st.totalInvested)}`,
             `Realized Profit / Loss: ${formatINR(st.realizedPnl)}`,
-            `Net Account Position: ${formatINR(st.overallNetPnl)}`,
+            `Total Account Equity (at Cost): ${formatINR(st.overallNetPnl)}`,
             "",
             `*Active Stock Holdings (${active.length}):*`,
             ...(active.length
-                ? active.map((h) => `• ${h.asset}: ${h.leftoverShares} shares (Invested: ${formatINR(h.investedCostBasis)} @ Avg ${formatINR(h.avgBuyPrice)})`)
+                ? active.map((h) => `• ${h.asset}: ${h.leftoverShares} shares (Capital Deployed: ${formatINR(h.investedCostBasis)} @ Avg ${formatINR(h.avgBuyPrice)})`)
                 : ["• No shares held"]),
             "",
             `*Recent Passbook Entries:*`,
