@@ -17,13 +17,13 @@ const BLOCK2_MAX_ROWS = 21;
 const BLOCK3_HEADER_ROW = 27;
 const BLOCK3_START_ROW = 28;
 const GREEN_FILL = "#ECFDF5";
-const GREEN_FONT = "#047857";
+const GREEN_FONT = "#107C41";
 const RED_FILL = "#FEF2F2";
 const RED_FONT = "#B91C1C";
-const HEADER_FILL = "#0F172A";
+const HEADER_FILL = "#107C41";
 const HEADER_FONT = "#FFFFFF";
-const SUBHEADER_FILL = "#F1F5F9";
-const SUBHEADER_FONT = "#0F172A";
+const SUBHEADER_FILL = "#E8F5EE";
+const SUBHEADER_FONT = "#14532D";
 // In-memory Undo stack
 const undoStack = [];
 let lastReferencedAsset = "";
@@ -1318,7 +1318,7 @@ async function updateMasterChartAsync(context, masterSheet, clientCount) {
         }
         try {
             const series = chart.series.getItemAt(0);
-            series.format.fill.setSolidColor("#059669");
+            series.format.fill.setSolidColor("#107C41");
         }
         catch {
             // ignore series fill fallback
@@ -2569,6 +2569,28 @@ function appendMessage(kind, text, title) {
     feed.appendChild(card);
     feed.scrollTop = feed.scrollHeight;
 }
+function appendLoadingMessage(text = "Updating ledger…") {
+    const feed = document.getElementById("chat-feed");
+    if (!feed)
+        return null;
+    const el = document.createElement("div");
+    el.className = "msg-loading";
+    const dot = document.createElement("span");
+    dot.className = "loading-dot";
+    const label = document.createElement("span");
+    label.textContent = text;
+    el.appendChild(dot);
+    el.appendChild(label);
+    feed.appendChild(el);
+    feed.scrollTop = feed.scrollHeight;
+    return el;
+}
+function autoResizeTextarea(textarea) {
+    if (!textarea)
+        return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 88)}px`;
+}
 function refreshStatusBadges() {
     const keyBadge = document.getElementById("status-key");
     const { key, sessionOnly } = getStoredApiKey();
@@ -2577,18 +2599,16 @@ function refreshStatusBadges() {
         keyBadge.className = `status-pill ${key ? "status-ok" : "status-warn"}`;
     }
     const lockBtn = document.getElementById("btn-toggle-lock");
-    const lockIcon = document.getElementById("lock-icon");
     const locked = isLockFormulasEnabled();
-    if (lockBtn && lockIcon) {
+    if (lockBtn) {
         lockBtn.classList.toggle("active", locked);
-        lockIcon.textContent = locked ? "🔒" : "🔓";
+        lockBtn.setAttribute("aria-pressed", String(locked));
     }
     const ttsBtn = document.getElementById("btn-toggle-tts");
-    const ttsIcon = document.getElementById("tts-icon");
     const ttsOn = isTtsEnabled();
-    if (ttsBtn && ttsIcon) {
+    if (ttsBtn) {
         ttsBtn.classList.toggle("active", ttsOn);
-        ttsIcon.textContent = ttsOn ? "🔊" : "🔇";
+        ttsBtn.setAttribute("aria-pressed", String(ttsOn));
     }
     const undoBtn = document.getElementById("btn-undo");
     if (undoBtn)
@@ -2734,14 +2754,24 @@ Office.onReady((info) => {
             inputImgFile.value = "";
         imgPreviewBar?.classList.add("hidden");
     });
-    document.getElementById("btn-toggle-settings")?.addEventListener("click", () => {
+    const btnToggleSettings = document.getElementById("btn-toggle-settings");
+    const setSettingsOpen = (open) => {
         csvDrawer?.classList.add("hidden");
-        settingsDrawer?.classList.add("hidden");
-        settingsDrawer?.classList.toggle("hidden");
+        settingsDrawer?.classList.toggle("hidden", !open);
+        btnToggleSettings?.setAttribute("aria-expanded", String(open));
+    };
+    btnToggleSettings?.addEventListener("click", () => {
+        const isCurrentlyHidden = settingsDrawer?.classList.contains("hidden") ?? true;
+        setSettingsOpen(isCurrentlyHidden);
     });
-    document.getElementById("btn-close-settings")?.addEventListener("click", () => settingsDrawer?.classList.add("hidden"));
+    document.getElementById("btn-close-settings")?.addEventListener("click", () => setSettingsOpen(false));
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && settingsDrawer && !settingsDrawer.classList.contains("hidden")) {
+            setSettingsOpen(false);
+        }
+    });
     document.getElementById("btn-open-csv")?.addEventListener("click", () => {
-        settingsDrawer?.classList.add("hidden");
+        setSettingsOpen(false);
         csvDrawer?.classList.toggle("hidden");
     });
     document.getElementById("btn-close-csv")?.addEventListener("click", () => csvDrawer?.classList.add("hidden"));
@@ -2751,7 +2781,7 @@ Office.onReady((info) => {
             return appendMessage("error", "Please paste a valid Google AI Studio API key.");
         saveApiKey(val, Boolean(chkSession?.checked));
         refreshStatusBadges();
-        settingsDrawer?.classList.add("hidden");
+        setSettingsOpen(false);
         appendMessage("success", "API key saved locally.");
     });
     document.getElementById("btn-clear-key")?.addEventListener("click", () => {
@@ -2767,7 +2797,7 @@ Office.onReady((info) => {
             sttPct: parseNum(inputStt?.value),
             otherPct: parseNum(inputOther?.value),
         });
-        settingsDrawer?.classList.add("hidden");
+        setSettingsOpen(false);
         appendMessage("success", "Brokerage & charges saved.");
     });
     document.getElementById("btn-toggle-tts")?.addEventListener("click", () => {
@@ -2830,10 +2860,13 @@ Office.onReady((info) => {
     });
     const csvFileInput = document.getElementById("input-csv-file");
     const csvTextarea = document.getElementById("input-csv-text");
+    const csvFileLabel = document.getElementById("csv-file-label");
     csvFileInput?.addEventListener("change", () => {
         const file = csvFileInput.files?.[0];
         if (!file || !csvTextarea)
             return;
+        if (csvFileLabel)
+            csvFileLabel.textContent = file.name;
         const reader = new FileReader();
         reader.onload = () => {
             csvTextarea.value = String(reader.result || "");
@@ -2848,7 +2881,7 @@ Office.onReady((info) => {
         if (cmds.length === 0)
             return appendMessage("error", "No valid CSV rows found.");
         csvDrawer?.classList.add("hidden");
-        settingsDrawer?.classList.add("hidden");
+        setSettingsOpen(false);
         try {
             const res = await executeCommandBatch(cmds);
             refreshStatusBadges();
@@ -2865,10 +2898,12 @@ Office.onReady((info) => {
         chip.addEventListener("click", () => {
             if (inputCommand && chip.dataset.template) {
                 inputCommand.value = chip.dataset.template;
+                autoResizeTextarea(inputCommand);
                 inputCommand.focus();
             }
         });
     });
+    inputCommand?.addEventListener("input", () => autoResizeTextarea(inputCommand));
     if (inputCommand)
         setupVoiceInput(inputCommand);
     const handleSend = async () => {
@@ -2879,21 +2914,24 @@ Office.onReady((info) => {
             return;
         const { key } = getStoredApiKey();
         if (!key) {
-            settingsDrawer?.classList.remove("hidden");
+            setSettingsOpen(true);
             return appendMessage("error", "Please add your Google AI Studio API key in Settings first.");
         }
         const currentImg = attachedImageBase64;
         const currentMime = attachedImageMime;
-        appendMessage("user", raw || "📷 [Portfolio Screenshot Attached]");
+        appendMessage("user", raw || "Portfolio Screenshot Attached");
         inputCommand.value = "";
+        autoResizeTextarea(inputCommand);
         attachedImageBase64 = null;
         attachedImageMime = null;
         if (inputImgFile)
             inputImgFile.value = "";
         imgPreviewBar?.classList.add("hidden");
         btnSend.disabled = true;
+        const loadingEl = appendLoadingMessage(currentImg ? "Scanning screenshot…" : "Updating ledger…");
         try {
             const agent = await parseCommandWithGemini(raw, key, currentImg, currentMime);
+            loadingEl?.remove();
             const cmds = (agent.operations || []).filter((c) => c && c.operation && c.operation !== "NONE");
             if (cmds.length === 0) {
                 const aiText = agent.reply || "How can I help with your client ledgers today?";
@@ -2918,9 +2956,11 @@ Office.onReady((info) => {
             }
         }
         catch (err) {
+            loadingEl?.remove();
             appendMessage("error", err.message, "Error");
         }
         finally {
+            loadingEl?.remove();
             btnSend.disabled = false;
             inputCommand.focus();
         }

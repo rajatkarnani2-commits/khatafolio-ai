@@ -9,21 +9,62 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Executive Minimalist Header -->
+    <!-- Native Excel-Style Header -->
     <header class="kf-header">
       <div class="kf-brand">
-        <img class="kf-logo-img" src="logo.svg" alt="KhataFolio" onerror="this.onerror=null; this.src='assets/kf-icon-32.png';" />
-        <span class="kf-title">KhataFolio</span>
+        <img class="kf-logo-img" src="logo.svg" alt="KhataFolio" onerror="this.onerror=null; this.src='kf-icon-32.png';" />
+        <div class="kf-brand-text">
+          <span class="kf-title">KhataFolio</span>
+          <span class="kf-subtitle">Ledger Assistant</span>
+        </div>
       </div>
+
       <div class="kf-header-actions">
-        <button id="btn-undo" class="icon-btn" type="button" title="Undo Last Entry" disabled>↩</button>
-        <button id="btn-toggle-tts" class="icon-btn" type="button" title="Voice Feedback"><span id="tts-icon">🔇</span></button>
-        <button id="btn-toggle-lock" class="icon-btn" type="button" title="Lock Formulas"><span id="lock-icon">🔓</span></button>
-        <button id="btn-toggle-settings" class="icon-btn" type="button" aria-expanded="false" title="Settings &amp; Tools">⚙</button>
+        <button id="btn-undo" class="icon-btn" type="button" title="Undo Last Entry" aria-label="Undo Last Entry" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 14 4 9l5-5"/>
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/>
+          </svg>
+        </button>
+
+        <button id="btn-toggle-tts" class="icon-btn" type="button" title="Voice Readback" aria-label="Toggle Voice Readback">
+          <span id="tts-icon" class="icon-swap">
+            <svg class="icon-state-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+              <line x1="22" y1="9" x2="16" y2="15"/>
+              <line x1="16" y1="9" x2="22" y2="15"/>
+            </svg>
+            <svg class="icon-state-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+            </svg>
+          </span>
+        </button>
+
+        <button id="btn-toggle-lock" class="icon-btn" type="button" title="Lock Sheet Formulas" aria-label="Toggle Sheet Formula Lock">
+          <span id="lock-icon" class="icon-swap">
+            <svg class="icon-state-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+              <path d="M7 11V7a5 5 0 0 1 9.9-1"/>
+            </svg>
+            <svg class="icon-state-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+          </span>
+        </button>
+
+        <button id="btn-toggle-settings" class="icon-btn" type="button" aria-expanded="false" title="Settings &amp; Tools" aria-label="Settings and Tools">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
       </div>
     </header>
 
-    <!-- Refined Telemetry Strip -->
+    <!-- Quiet Status Strip -->
     <div class="kf-status-bar">
       <div class="status-group">
         <span id="status-excel" class="status-pill status-warn">Connecting…</span>
@@ -33,79 +74,110 @@
       </div>
     </div>
 
-    <!-- Slide-over Drawer for Settings & Tools -->
-    <section id="settings-drawer" class="kf-drawer hidden" aria-label="Settings">
-      <div class="drawer-header">
-        <span class="drawer-title">Settings &amp; Tools</span>
-        <button id="btn-close-settings" class="close-btn" type="button" aria-label="Close settings">✕</button>
-      </div>
+    <!-- Main Workspace Area -->
+    <div class="kf-workspace">
+      <!-- Activity Feed -->
+      <main id="chat-feed" class="kf-chat-feed" aria-live="polite">
+        <section class="kf-welcome-card">
+          <div class="welcome-badge">Excel Portfolio Ledger</div>
+          <h1 class="welcome-heading">Client Passbook &amp; Holdings</h1>
+          <p class="welcome-subtext">Record trades, cash entries, or scan a broker screenshot in English, Hindi, or Hinglish.</p>
 
-      <!-- Gemini API Key -->
-      <div class="drawer-section">
-        <label class="field-label" for="input-api-key">Gemini API Key</label>
-        <div class="input-action-row">
-          <input id="input-api-key" type="password" placeholder="Paste API key…" autocomplete="off" spellcheck="false" />
-          <button id="btn-save-key" class="btn-solid" type="button">Save</button>
-        </div>
-        <div class="drawer-subrow">
-          <label class="checkbox-label">
-            <input id="chk-session-only" type="checkbox" />
-            <span>Session only (auto-clears on close)</span>
-          </label>
-          <button id="btn-clear-key" class="btn-text-danger" type="button">Clear</button>
-        </div>
-      </div>
-
-      <!-- Statutory Charges & Brokerage -->
-      <div class="drawer-section">
-        <label class="field-label">Charges &amp; Brokerage (%)</label>
-        <div class="charges-grid">
-          <div class="charge-col">
-            <span class="charge-label">Brokerage</span>
-            <input id="input-brok-pct" type="number" step="0.01" min="0" value="0" />
+          <div class="welcome-examples">
+            <span class="examples-label">Try saying</span>
+            <div class="chip-list">
+              <button class="chip" type="button" data-template="Ravi deposited 50000">Ravi deposited ₹50,000</button>
+              <button class="chip" type="button" data-template="Buy 20 Reliance at 2950 for Ravi">Buy 20 Reliance @ 2,950 for Ravi</button>
+              <button class="chip" type="button" data-template="How much cash does Ravi have?">How much cash does Ravi have?</button>
+            </div>
           </div>
-          <div class="charge-col">
-            <span class="charge-label">STT</span>
-            <input id="input-stt-pct" type="number" step="0.01" min="0" value="0" />
+        </section>
+      </main>
+
+      <!-- Clean Overlay Drawer for Settings & Tools -->
+      <section id="settings-drawer" class="kf-drawer hidden" aria-label="Settings and Tools">
+        <div class="drawer-header">
+          <div>
+            <span class="drawer-title">Settings &amp; Tools</span>
+            <p class="drawer-subtitle">Configure AI, brokerage rates, and imports</p>
           </div>
-          <div class="charge-col">
-            <span class="charge-label">GST / Stamp</span>
-            <input id="input-other-pct" type="number" step="0.01" min="0" value="0" />
+          <button id="btn-close-settings" class="close-btn" type="button" aria-label="Close settings">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="drawer-cards">
+          <!-- Gemini API Key -->
+          <div class="drawer-card">
+            <label class="field-label" for="input-api-key">Gemini API Key</label>
+            <div class="input-action-row">
+              <input id="input-api-key" type="password" placeholder="Paste Google AI Studio key…" autocomplete="off" spellcheck="false" />
+              <button id="btn-save-key" class="btn-solid" type="button">Save</button>
+            </div>
+            <div class="drawer-subrow">
+              <label class="checkbox-label">
+                <input id="chk-session-only" type="checkbox" />
+                <span>Session only (clear on close)</span>
+              </label>
+              <button id="btn-clear-key" class="btn-text-danger" type="button">Clear</button>
+            </div>
+          </div>
+
+          <!-- Statutory Charges & Brokerage -->
+          <div class="drawer-card">
+            <label class="field-label">Charges &amp; Brokerage (%)</label>
+            <div class="charges-grid">
+              <div class="charge-col">
+                <span class="charge-label">Brokerage</span>
+                <input id="input-brok-pct" type="number" step="0.01" min="0" value="0" />
+              </div>
+              <div class="charge-col">
+                <span class="charge-label">STT</span>
+                <input id="input-stt-pct" type="number" step="0.01" min="0" value="0" />
+              </div>
+              <div class="charge-col">
+                <span class="charge-label">GST / Stamp</span>
+                <input id="input-other-pct" type="number" step="0.01" min="0" value="0" />
+              </div>
+            </div>
+            <button id="btn-save-charges" class="btn-outline btn-full" type="button">Save Charges</button>
+          </div>
+
+          <!-- WhatsApp Passbook Statement -->
+          <div class="drawer-card">
+            <label class="field-label" for="select-whatsapp-client">WhatsApp Passbook Summary</label>
+            <div class="input-action-row">
+              <select id="select-whatsapp-client" class="select-field">
+                <option value="">Select client…</option>
+              </select>
+              <button id="btn-whatsapp" class="btn-solid" type="button">Copy</button>
+            </div>
+          </div>
+
+          <!-- CSV Tradebook Import -->
+          <div class="drawer-card">
+            <label class="field-label" for="input-csv-text">Import Tradebook CSV</label>
+            <label class="file-drop-label" for="input-csv-file">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+              <span id="csv-file-label">Choose a .csv or .txt file…</span>
+              <input id="input-csv-file" type="file" accept=".csv,.txt" class="file-field-hidden" />
+            </label>
+            <textarea id="input-csv-text" rows="2" placeholder="Or paste rows: Client, BUY, Reliance, 10, 2950"></textarea>
+            <button id="btn-run-csv" class="btn-outline btn-full" type="button">Import Trades</button>
           </div>
         </div>
-        <button id="btn-save-charges" class="btn-outline" type="button" style="margin-top: 8px; width: 100%;">Save Charges</button>
-      </div>
-
-      <!-- WhatsApp Passbook Statement -->
-      <div class="drawer-section">
-        <label class="field-label">WhatsApp Passbook Summary</label>
-        <div class="input-action-row">
-          <select id="select-whatsapp-client" class="select-field">
-            <option value="">Select client…</option>
-          </select>
-          <button id="btn-whatsapp" class="btn-solid" type="button">Copy</button>
-        </div>
-      </div>
-
-      <!-- CSV Tradebook Import -->
-      <div class="drawer-section">
-        <label class="field-label">Import Tradebook CSV</label>
-        <input id="input-csv-file" type="file" accept=".csv,.txt" class="file-field" />
-        <textarea id="input-csv-text" rows="2" placeholder="Or paste trade rows here…"></textarea>
-        <button id="btn-run-csv" class="btn-outline" type="button" style="margin-top: 6px; width: 100%;">Import Trades</button>
-      </div>
-    </section>
+      </section>
+    </div>
 
     <!-- Hidden compatibility anchor -->
     <div id="csv-drawer" class="hidden"></div>
-
-    <!-- Activity Feed -->
-    <main id="chat-feed" class="kf-chat-feed" aria-live="polite">
-      <div class="kf-welcome-card">
-        <div class="welcome-heading">Client Passbook &amp; Holdings</div>
-        <div class="welcome-subtext">Record trades, funds, or attach broker portfolio screenshots to update ledgers.</div>
-      </div>
-    </main>
 
     <!-- Attached Image Scan Bar -->
     <div id="image-preview-bar" class="kf-img-preview-bar hidden">
@@ -115,7 +187,12 @@
           <span id="preview-filename" class="preview-name">portfolio.png</span>
           <span class="preview-tag">Ready to scan</span>
         </div>
-        <button id="btn-remove-img" class="btn-icon-subtle" type="button" title="Remove">✕</button>
+        <button id="btn-remove-img" class="btn-icon-subtle" type="button" title="Remove screenshot" aria-label="Remove screenshot">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18"/>
+            <line x1="6" y1="6" x2="18" y2="18"/>
+          </svg>
+        </button>
       </div>
     </div>
 
@@ -125,18 +202,31 @@
     <!-- Docked Input Capsule -->
     <footer class="kf-footer">
       <div class="kf-input-capsule">
-        <textarea id="input-command" rows="1" placeholder="Log trade, deposit, or attach screenshot…"></textarea>
+        <textarea id="input-command" rows="1" placeholder="Log a trade, deposit, or ask a question…"></textarea>
         <div class="capsule-tools">
           <div class="tools-left">
-            <button id="btn-attach-img" class="capsule-btn" type="button" title="Attach Portfolio Screenshot">
-              📷
+            <button id="btn-attach-img" class="capsule-btn" type="button" title="Attach Portfolio Screenshot" aria-label="Attach Portfolio Screenshot">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <polyline points="21 15 16 10 5 21"/>
+              </svg>
             </button>
-            <button id="btn-mic" class="capsule-btn" type="button" title="Voice Input">
-              🎙️
+            <button id="btn-mic" class="capsule-btn" type="button" title="Voice Input" aria-label="Voice Input">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                <line x1="12" y1="19" x2="12" y2="23"/>
+                <line x1="8" y1="23" x2="16" y2="23"/>
+              </svg>
             </button>
           </div>
           <button id="btn-send" class="btn-submit" type="button">
-            Send
+            <span>Send</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="19" x2="12" y2="5"/>
+              <polyline points="5 12 12 5 19 12"/>
+            </svg>
           </button>
         </div>
       </div>
