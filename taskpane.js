@@ -9,7 +9,13 @@ const STORAGE_KEY_SESSION_MODE = "KHATAFOLIO_SESSION_ONLY";
 const STORAGE_KEY_LOCK_MODE = "KHATAFOLIO_LOCK_FORMULAS";
 const STORAGE_KEY_CHARGES = "KHATAFOLIO_CHARGES";
 const STORAGE_KEY_TTS = "KHATAFOLIO_TTS_ENABLED";
-const GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
+const GEMINI_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+];
+const RETRYABLE_GEMINI_STATUSES = new Set([404, 429, 500, 502, 503, 504]);
+const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODELS[0]}:generateContent`;
 const MASTER_SHEET_NAME = "Master_Overview";
 const SYSTEM_SHEETS = new Set([MASTER_SHEET_NAME]);
 const BLOCK2_START_ROW = 5;
@@ -704,14 +710,42 @@ SUPPORTED OPERATIONS:
             },
         });
     }
-    let response = await callGeminiModel(GEMINI_ENDPOINT, apiKey, systemInstruction, parts);
-    if (response.status === 404) {
-        const fallbackEndpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
-        response = await callGeminiModel(fallbackEndpoint, apiKey, systemInstruction, parts);
+    let response = null;
+    let lastStatus = 0;
+    let lastErrText = "";
+    for (let i = 0; i < GEMINI_MODELS.length; i++) {
+        const model = GEMINI_MODELS[i];
+        const endpoint = i === 0
+            ? GEMINI_ENDPOINT
+            : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+        response = await callGeminiModel(endpoint, apiKey, systemInstruction, parts);
+        if (response.ok)
+            break;
+        lastStatus = response.status;
+        lastErrText = await response.text();
+        if (!RETRYABLE_GEMINI_STATUSES.has(lastStatus)) {
+            break;
+        }
+        if (i < GEMINI_MODELS.length - 1) {
+            await new Promise((resolve) => setTimeout(resolve, 350));
+        }
     }
-    if (!response.ok) {
-        const errText = await response.text();
-        throw new Error(`Gemini API error (${response.status}): ${errText.slice(0, 180)}`);
+    if (!response || !response.ok) {
+        let friendlyDetail = "";
+        try {
+            const errJson = JSON.parse(lastErrText);
+            friendlyDetail = errJson?.error?.message || "";
+        }
+        catch {
+            friendlyDetail = lastErrText.slice(0, 160);
+        }
+        if (lastStatus === 503 || lastStatus === 429) {
+            throw new Error("Gemini AI is temporarily busy across fallback models. Please try again in a few seconds.");
+        }
+        if (lastStatus === 401 || lastStatus === 403 || /api key/i.test(friendlyDetail)) {
+            throw new Error("Invalid or restricted Gemini API key. Please verify your key in Settings.");
+        }
+        throw new Error(`Gemini API error (${lastStatus}): ${friendlyDetail || "Request failed."}`);
     }
     const data = await response.json();
     let text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
