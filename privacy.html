@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self';" />
+  <title>KhataFolio — Privacy &amp; Security</title>
+  <link rel="stylesheet" href="landing.css?v=1.1.0" />
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <img src="logo.svg" alt="KhataFolio" width="32" height="32" />
+        <div>
+          <span class="brand-name">KhataFolio</span>
+          <span class="brand-tag">Privacy &amp; Security</span>
+        </div>
+      </div>
+      <nav class="nav-links">
+        <a href="./">Install Guide</a>
+        <a href="https://github.com/rajatkarnani2-commits/khatafolio-ai" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </header>
+
+    <main class="container">
+      <section class="hero">
+        <h1>Privacy &amp; Security Architecture</h1>
+        <p class="lead">KhataFolio runs entirely inside your Microsoft Excel taskpane with zero third-party backend servers.</p>
+      </section>
+
+      <div class="grid-2">
+        <div class="info-card">
+          <h2>API Key Storage</h2>
+          <p>Your Google AI Studio Gemini API key is stored only on your device (<code>localStorage</code> or <code>sessionStorage</code> when Session-only is enabled). It is never written into Excel worksheets or workbook settings, and never sent anywhere except Google's Gemini API endpoint.</p>
+        </div>
+        <div class="info-card">
+          <h2>Workbook &amp; History Data</h2>
+          <p>Ledger calculations run locally via Office.js. Chat history and saved shorthands are stored locally and optionally synced inside your Excel file's hidden <code>workbook.settings</code> so they travel with your <code>.xlsx</code> file.</p>
+        </div>
+        <div class="info-card">
+          <h2>Formula &amp; XSS Protection</h2>
+          <p>All workbook text values are sanitized against CSV/formula injection (<code>=</code>, <code>+</code>, <code>-</code>, <code>@</code>), sheet names are escaped in cross-sheet formulas, and <code>taskpane.html</code> enforces a strict Content Security Policy (<code>default-src 'self'</code>) with DOM-only rendering.</p>
+        </div>
+        <div class="info-card">
+          <h2>Image &amp; Input Limits</h2>
+          <p>Uploaded screenshots are validated for image MIME type and size (8 MB max) before processing, and never uploaded to any external storage bucket.</p>
+        </div>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

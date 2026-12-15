@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self';" />
+  <title>KhataFolio — Install for Microsoft Excel</title>
+  <link rel="stylesheet" href="landing.css?v=1.1.0" />
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <img src="logo.svg" alt="KhataFolio" width="32" height="32" />
+        <div>
+          <span class="brand-name">KhataFolio</span>
+          <span class="brand-tag">Excel Add-in · v1.1.0</span>
+        </div>
+      </div>
+      <nav class="nav-links">
+        <a href="privacy.html">Privacy</a>
+        <a href="https://github.com/rajatkarnani2-commits/khatafolio-ai" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </header>
+
+    <main class="container">
+      <section class="hero">
+        <h1>Multi-Client Portfolio &amp; Cash Ledger for Excel</h1>
+        <p class="lead">
+          Record trades, cash deposits, splits, bonuses, dividends, and broker screenshots across client worksheets in English, Hindi, or Hinglish. Updates are delivered automatically—install once and stay current.
+        </p>
+        <div class="cta-row">
+          <a class="btn-primary" href="manifest.xml" download="khatafolio-manifest.xml">Download manifest.xml</a>
+          <a class="btn-secondary" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get Gemini API Key ↗</a>
+        </div>
+      </section>
+
+      <section class="install-card">
+        <div class="tabs" role="tablist" aria-label="Excel platform">
+          <button class="tab-btn active" type="button" data-tab="web" role="tab" aria-selected="true">Excel for Web (Fastest)</button>
+          <button class="tab-btn" type="button" data-tab="windows" role="tab" aria-selected="false">Windows Desktop</button>
+          <button class="tab-btn" type="button" data-tab="mac" role="tab" aria-selected="false">Mac Desktop</button>
+        </div>
+
+        <div id="panel-web" class="tab-panel">
+          <ol class="steps">
+            <li>Click <strong>Download manifest.xml</strong> above.</li>
+            <li>Open <a href="https://excel.office.com" target="_blank" rel="noopener noreferrer">excel.office.com</a> and open any workbook.</li>
+            <li>Go to <strong>Home → Add-ins → More Add-ins → My Add-ins → Upload My Add-in</strong>, select the downloaded <code>manifest.xml</code>, and click <strong>Upload</strong>.</li>
+            <li>Click <strong>KhataFolio</strong> on the <strong>Home</strong> tab, open <strong>Settings</strong>, and paste your Gemini API key.</li>
+          </ol>
+        </div>
+
+        <div id="panel-windows" class="tab-panel hidden">
+          <p class="panel-note">Run this one-line PowerShell command to download <code>manifest.xml</code> into <code>C:\ExcelAddins</code>, share it locally, and print your catalog path:</p>
+          <div class="code-box">
+            <code id="ps-snippet">$d="C:\ExcelAddins"; New-Item -ItemType Directory -Force $d | Out-Null; Invoke-WebRequest "https://raw.githubusercontent.com/rajatkarnani2-commits/khatafolio-ai/main/manifest.xml" -OutFile "$d\manifest.xml"; net share ExcelAddins=$d /GRANT:Everyone,READ 2>$null; Write-Host "\\$env:COMPUTERNAME\ExcelAddins"</code>
+            <button id="btn-copy-ps" class="btn-copy" type="button">Copy</button>
+          </div>
+          <ol class="steps">
+            <li>In Excel Desktop, go to <strong>File → Options → Trust Center → Trust Center Settings → Trusted Add-in Catalogs</strong>.</li>
+            <li>Paste <code>\\YOUR-PC-NAME\ExcelAddins</code> into <strong>Catalog Url</strong>, click <strong>Add catalog</strong>, check <strong>Show in Menu</strong>, click <strong>OK</strong>, and restart Excel.</li>
+            <li>Go to <strong>Home → Add-ins → More Add-ins → Shared Folder</strong>, choose <strong>KhataFolio</strong>, and click <strong>Add</strong>.</li>
+          </ol>
+        </div>
+
+        <div id="panel-mac" class="tab-panel hidden">
+          <ol class="steps">
+            <li>Click <strong>Download manifest.xml</strong> above.</li>
+            <li>Open Finder → press <strong>Cmd + Shift + G</strong> and go to:<br /><code>~/Library/Containers/com.microsoft.Excel/Data/Documents/wef/</code><br />(create the <code>wef</code> folder if it does not exist).</li>
+            <li>Copy <code>manifest.xml</code> into <code>wef</code>, then restart Microsoft Excel.</li>
+            <li>Go to <strong>Home → Add-ins → My Add-ins → KhataFolio</strong>.</li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="grid-2">
+        <div class="info-card">
+          <h2>Automatic Updates</h2>
+          <p><code>manifest.xml</code> loads the taskpane directly over HTTPS from GitHub Pages. Whenever new features or security fixes are released, your Excel add-in updates automatically when you reopen Excel or reload the pane.</p>
+        </div>
+        <div class="info-card">
+          <h2>Security &amp; Privacy</h2>
+          <p>No central server stores your data. Your Gemini API key stays strictly in your own browser/taskpane storage, and workbook sheets include formula-injection protection and strict Content Security Policy rules. <a href="privacy.html">Read Privacy Policy →</a></p>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="landing.js?v=1.1.0"></script>
+</body>
+</html>

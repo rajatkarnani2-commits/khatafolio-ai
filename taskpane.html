@@ -3,21 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://appsforoffice.microsoft.com; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://generativelanguage.googleapis.com; font-src 'self'; object-src 'none'; base-uri 'self';" />
   <title>KhataFolio</title>
   <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
-  <link rel="stylesheet" href="taskpane.css" />
+  <link rel="stylesheet" href="taskpane.css?v=1.1.0" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Native Excel-Style Developer Header -->
+    <!-- Native Excel-Style Header -->
     <header class="kf-header">
       <div class="kf-brand">
-        <img class="kf-logo-img" src="logo.svg" alt="KhataFolio" onerror="this.onerror=null; this.src='kf-icon-32.png';" />
+        <img id="kf-logo-img" class="kf-logo-img" src="logo.svg" alt="KhataFolio" />
         <div class="kf-brand-text">
-          <div class="kf-title-row">
-            <span class="kf-title">KhataFolio</span>
-            <span class="kf-pro-tag">AI</span>
-          </div>
+          <span class="kf-title">KhataFolio</span>
           <span class="kf-subtitle">Portfolio &amp; Cash Ledger</span>
         </div>
       </div>
@@ -75,14 +75,12 @@
       </div>
     </header>
 
-    <!-- Quiet Developer Status Strip -->
+    <!-- Quiet Status Strip -->
     <div class="kf-status-bar">
       <div class="status-group">
         <span id="status-excel" class="status-pill status-warn">Connecting…</span>
       </div>
       <div class="status-group status-right">
-        <span id="status-memory" class="status-meta" title="Adaptive workflow habits learned">Memory: 0</span>
-        <span class="status-sep">·</span>
         <span id="status-key" class="status-pill status-warn">No Key</span>
       </div>
     </div>
@@ -93,7 +91,7 @@
       <main id="chat-feed" class="kf-chat-feed" aria-live="polite">
         <section class="kf-welcome-card">
           <div class="welcome-top-row">
-            <span class="welcome-badge">Excel Portfolio Agent</span>
+            <span class="welcome-badge">Portfolio Ledger</span>
             <button id="btn-show-history-inline" class="history-inline-btn hidden" type="button">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
@@ -104,14 +102,14 @@
             </button>
           </div>
           <h1 class="welcome-heading">Client Passbook &amp; Holdings</h1>
-          <p class="welcome-subtext">Speak or type naturally in <strong>English</strong>, <strong>हिन्दी</strong>, or <strong>Hinglish</strong>. KhataFolio learns your shorthand and keeps your ledgers synced.</p>
+          <p class="welcome-subtext">Log trades, cash entries, or scan broker screenshots in <strong>English</strong>, <strong>हिन्दी</strong>, or <strong>Hinglish</strong>.</p>
 
           <div class="welcome-examples">
-            <span class="examples-label">Quick start</span>
+            <span class="examples-label">Examples</span>
             <div class="chip-list">
               <button class="chip" type="button" data-template="Ravi deposited 50000">Ravi deposited ₹50,000</button>
               <button class="chip" type="button" data-template="Ravi ne 20 Reliance 2950 me liye">Ravi ne 20 Reliance 2950 me liye</button>
-              <button class="chip" type="button" data-template="Ravi ka total balance aur profit Hindi me batao">Ravi ka balance aur profit Hindi me batao</button>
+              <button class="chip" type="button" data-template="Ravi ka balance aur profit Hindi me batao">Ravi ka balance aur profit Hindi me batao</button>
             </div>
           </div>
         </section>
@@ -121,10 +119,10 @@
       <section id="history-drawer" class="kf-drawer hidden" aria-label="Synced Chat History">
         <div class="drawer-header">
           <div>
-            <span class="drawer-title">Chat History</span>
+            <span class="drawer-title">History</span>
             <p id="history-sync-subtitle" class="drawer-subtitle">Synced across sessions &amp; workbook</p>
           </div>
-          <button id="btn-close-history" class="close-btn" type="button" aria-label="Close chat history">
+          <button id="btn-close-history" class="close-btn" type="button" aria-label="Close history">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <line x1="18" y1="6" x2="6" y2="18"/>
               <line x1="6" y1="6" x2="18" y2="18"/>
@@ -133,9 +131,9 @@
         </div>
 
         <div class="history-toolbar">
-          <input id="input-history-search" type="search" placeholder="Search history, client, or stock…" autocomplete="off" />
+          <input id="input-history-search" type="search" placeholder="Filter by client, stock, or text…" autocomplete="off" />
           <div class="history-toolbar-actions">
-            <button id="btn-restore-history" class="btn-outline btn-sm" type="button" title="Load synced history into main chat feed">Load in Chat</button>
+            <button id="btn-restore-history" class="btn-outline btn-sm" type="button" title="Load synced history into main feed">Load in Chat</button>
             <button id="btn-clear-history" class="btn-text-danger" type="button">Clear</button>
           </div>
         </div>
@@ -148,7 +146,7 @@
         <div class="drawer-header">
           <div>
             <span class="drawer-title">Settings &amp; Tools</span>
-            <p class="drawer-subtitle">Language, adaptive AI memory, brokerage &amp; imports</p>
+            <p class="drawer-subtitle">API key, language, charges &amp; imports</p>
           </div>
           <button id="btn-close-settings" class="close-btn" type="button" aria-label="Close settings">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -161,7 +159,10 @@
         <div class="drawer-cards">
           <!-- Gemini API Key -->
           <div class="drawer-card">
-            <label class="field-label" for="input-api-key">Gemini API Key</label>
+            <div class="card-header-inline">
+              <label class="field-label field-label-inline" for="input-api-key">Gemini API Key</label>
+              <a class="inline-ext-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Get key ↗</a>
+            </div>
             <div class="input-action-row">
               <input id="input-api-key" type="password" placeholder="Paste Google AI Studio key…" autocomplete="off" spellcheck="false" />
               <button id="btn-save-key" class="btn-solid" type="button">Save</button>
@@ -177,23 +178,23 @@
 
           <!-- Voice & Language Assistant -->
           <div class="drawer-card">
-            <label class="field-label" for="select-lang-mode">Voice &amp; Reply Language</label>
+            <label class="field-label" for="select-lang-mode">Language &amp; Voice</label>
             <select id="select-lang-mode" class="select-field select-full">
               <option value="auto">Auto-Detect (English / हिन्दी / Hinglish)</option>
-              <option value="hinglish">Hinglish (Natural Mixed)</option>
+              <option value="hinglish">Hinglish (Mixed)</option>
               <option value="hi">हिन्दी (Hindi)</option>
               <option value="en">English (India)</option>
             </select>
-            <p class="card-hint">Shapes voice recognition, AI replies, translation, and spoken voice readback.</p>
+            <p class="card-hint">Used for voice dictation, replies, translations, and spoken readback.</p>
           </div>
 
-          <!-- Adaptive Workflow Memory -->
+          <!-- Saved Shorthands & Workflow Preferences -->
           <div class="drawer-card">
             <div class="card-header-inline">
-              <label class="field-label" style="margin-bottom: 0;">Adaptive AI Memory</label>
+              <label class="field-label field-label-inline">Saved Shorthands &amp; Preferences</label>
               <button id="btn-clear-memory" class="btn-text-danger" type="button">Reset</button>
             </div>
-            <p class="card-hint" style="margin-top: 4px;">Automatically learns your client nicknames, stock shorthands, and workflow style.</p>
+            <p class="card-hint">Remembers client nicknames, stock shorthands, and formatting preferences locally.</p>
             <div id="memory-preview-list" class="memory-preview-list"></div>
           </div>
 
@@ -242,6 +243,11 @@
             </label>
             <textarea id="input-csv-text" rows="2" placeholder="Or paste rows: Client, BUY, Reliance, 10, 2950"></textarea>
             <button id="btn-run-csv" class="btn-outline btn-full" type="button">Import Trades</button>
+          </div>
+
+          <div class="drawer-footer-meta">
+            <span>KhataFolio v1.1.0</span>
+            <a class="inline-ext-link" href="privacy.html" target="_blank" rel="noopener noreferrer">Privacy</a>
           </div>
         </div>
       </section>
@@ -315,6 +321,6 @@
     </footer>
   </div>
 
-  <script type="module" src="taskpane.js"></script>
+  <script type="module" src="taskpane.js?v=1.1.0"></script>
 </body>
 </html>

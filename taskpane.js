@@ -233,6 +233,12 @@ function speakFeedback(text) {
 // ============================================================================
 // Adaptive User Workflow Profile & Synced Chat History
 // ============================================================================
+function isSafeRecordKey(key) {
+    return Boolean(key) && key !== "__proto__" && key !== "constructor" && key !== "prototype";
+}
+function redactSensitiveText(text) {
+    return String(text || "").replace(/([?&]key=)[^&\s]+/gi, "$1[REDACTED]");
+}
 function buildEmptyUserProfile() {
     return {
         preferredLanguage: "auto",
@@ -244,6 +250,18 @@ function buildEmptyUserProfile() {
         lastUpdated: "",
     };
 }
+function sanitizeAliasMap(rawObj, lowercaseKeys = false) {
+    const out = {};
+    if (!rawObj || typeof rawObj !== "object")
+        return out;
+    for (const [k, v] of Object.entries(rawObj)) {
+        const key = lowercaseKeys ? String(k).trim().toLowerCase() : String(k).trim();
+        const val = String(v ?? "").trim().slice(0, 80);
+        if (isSafeRecordKey(key) && val)
+            out[key] = val;
+    }
+    return out;
+}
 function getUserProfile() {
     try {
         const raw = localStorage.getItem(STORAGE_KEY_PROFILE);
@@ -251,10 +269,12 @@ function getUserProfile() {
             const p = JSON.parse(raw);
             return {
                 preferredLanguage: typeof p.preferredLanguage === "string" ? p.preferredLanguage : "auto",
-                clientAliases: p.clientAliases && typeof p.clientAliases === "object" ? p.clientAliases : {},
-                assetAliases: p.assetAliases && typeof p.assetAliases === "object" ? p.assetAliases : {},
-                workflowNotes: Array.isArray(p.workflowNotes) ? p.workflowNotes.filter((x) => typeof x === "string") : [],
-                frequentClients: p.frequentClients && typeof p.frequentClients === "object" ? p.frequentClients : {},
+                clientAliases: sanitizeAliasMap(p.clientAliases, true),
+                assetAliases: sanitizeAliasMap(p.assetAliases, true),
+                workflowNotes: Array.isArray(p.workflowNotes) ? p.workflowNotes.filter((x) => typeof x === "string").slice(-15) : [],
+                frequentClients: p.frequentClients && typeof p.frequentClients === "object"
+                    ? Object.fromEntries(Object.entries(p.frequentClients).filter(([k, v]) => isSafeRecordKey(k) && typeof v === "number"))
+                    : {},
                 totalInteractions: Number(p.totalInteractions) || 0,
                 lastUpdated: typeof p.lastUpdated === "string" ? p.lastUpdated : "",
             };
@@ -279,8 +299,8 @@ function mergeUserProfileUpdates(updates) {
     if (updates.clientAliases && typeof updates.clientAliases === "object") {
         for (const [k, v] of Object.entries(updates.clientAliases)) {
             const key = String(k).trim().toLowerCase();
-            const val = String(v).trim();
-            if (key && val)
+            const val = String(v ?? "").trim().slice(0, 60);
+            if (isSafeRecordKey(key) && val)
                 profile.clientAliases[key] = val;
         }
         const entries = Object.entries(profile.clientAliases).slice(-25);
@@ -289,8 +309,8 @@ function mergeUserProfileUpdates(updates) {
     if (updates.assetAliases && typeof updates.assetAliases === "object") {
         for (const [k, v] of Object.entries(updates.assetAliases)) {
             const key = String(k).trim().toLowerCase();
-            const val = String(v).trim();
-            if (key && val)
+            const val = String(v ?? "").trim().slice(0, 80);
+            if (isSafeRecordKey(key) && val)
                 profile.assetAliases[key] = val;
         }
         const entries = Object.entries(profile.assetAliases).slice(-25);
@@ -299,7 +319,7 @@ function mergeUserProfileUpdates(updates) {
     if (Array.isArray(updates.workflowNotes)) {
         const existingLower = new Set(profile.workflowNotes.map((n) => n.toLowerCase()));
         for (const note of updates.workflowNotes) {
-            const clean = String(note || "").trim();
+            const clean = String(note || "").trim().slice(0, 180);
             if (clean && !existingLower.has(clean.toLowerCase())) {
                 profile.workflowNotes.push(clean);
                 existingLower.add(clean.toLowerCase());
@@ -315,7 +335,7 @@ function trackOperationWorkflow(cmds) {
     profile.totalInteractions = (profile.totalInteractions || 0) + 1;
     const touchClient = (name) => {
         const clean = String(name || "").trim();
-        if (!clean)
+        if (!isSafeRecordKey(clean))
             return;
         profile.frequentClients[clean] = (profile.frequentClients[clean] || 0) + 1;
     };
@@ -378,8 +398,8 @@ function recordChatHistoryEntry(kind, text, title) {
     items.push({
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         kind,
-        title: title || "",
-        text: String(text || ""),
+        title: String(title || "").slice(0, 80),
+        text: String(text || "").slice(0, 4000),
         ts: new Date().toISOString(),
     });
     const saved = saveChatHistory(items);
@@ -644,7 +664,10 @@ function matchClientName(rawClient, existingSheets) {
     return best;
 }
 function sanitizeSheetName(name) {
-    return name.replace(/[\\/*?:[\]]/g, "").trim().slice(0, 31) || "Client";
+    return String(name ?? "").replace(/[\\/*?:[\]']/g, "").trim().slice(0, 31) || "Client";
+}
+function escapeSheetFormulaName(name) {
+    return String(name ?? "").replace(/'/g, "''");
 }
 function isClientSheetName(name) {
     return (name !== MASTER_SHEET_NAME &&
@@ -1050,12 +1073,12 @@ SUPPORTED OPERATIONS:
             friendlyDetail = lastErrText.slice(0, 160);
         }
         if (lastStatus === 503 || lastStatus === 429) {
-            throw new Error("Gemini AI is temporarily busy across fallback models. Please try again in a few seconds.");
+            throw new Error("Service is temporarily busy across fallback models. Please try again in a few seconds.");
         }
         if (lastStatus === 401 || lastStatus === 403 || /api key/i.test(friendlyDetail)) {
             throw new Error("Invalid or restricted Gemini API key. Please verify your key in Settings.");
         }
-        throw new Error(`Gemini API error (${lastStatus}): ${friendlyDetail || "Request failed."}`);
+        throw new Error(`Request failed (${lastStatus}): ${redactSensitiveText(friendlyDetail) || "Please try again."}`);
     }
     const data = await response.json();
     let text = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
@@ -1692,13 +1715,16 @@ function writeMasterOverviewBatched(masterSheet, clients, supportsProtection, su
     if (clients.length > 0) {
         const endRow = 1 + clients.length;
         const names = clients.map((c) => [sanitizeCellText(c.sheetName)]);
-        const formulas = clients.map((c) => [
-            `='${c.sheetName}'!B2`,
-            `='${c.sheetName}'!C2`,
-            `='${c.sheetName}'!D2`,
-            `='${c.sheetName}'!E2`,
-            `=COUNTIF('${c.sheetName}'!D5:D25, ">0")`,
-        ]);
+        const formulas = clients.map((c) => {
+            const safeSheet = escapeSheetFormulaName(c.sheetName);
+            return [
+                `='${safeSheet}'!B2`,
+                `='${safeSheet}'!C2`,
+                `='${safeSheet}'!D2`,
+                `='${safeSheet}'!E2`,
+                `=COUNTIF('${safeSheet}'!D5:D25, ">0")`,
+            ];
+        });
         const datesAndTimes = clients.map((c) => {
             const dt = splitDateAndTime(c.lastActivity);
             return [sanitizeCellText(dt.dateStr), sanitizeCellText(dt.timeStr)];
@@ -3055,7 +3081,7 @@ function renderMemoryPreview() {
     if (pills.length === 0) {
         const empty = document.createElement("div");
         empty.className = "memory-empty";
-        empty.textContent = "No habits learned yet — keep chatting naturally and KhataFolio will adapt.";
+        empty.textContent = "No saved shorthands yet. Nicknames and preferences you mention will appear here.";
         container.appendChild(empty);
         return;
     }
@@ -3148,12 +3174,6 @@ function refreshStatusBadges() {
     if (keyBadge) {
         keyBadge.textContent = key ? (sessionOnly ? "Key Ready (Session)" : "Key Ready (Vault)") : "API Key Needed";
         keyBadge.className = `status-pill ${key ? "status-ok" : "status-warn"}`;
-    }
-    const memBadge = document.getElementById("status-memory");
-    if (memBadge) {
-        const p = getUserProfile();
-        const learnedCount = p.workflowNotes.length + Object.keys(p.clientAliases).length + Object.keys(p.assetAliases).length;
-        memBadge.textContent = `Memory: ${learnedCount}`;
     }
     const lockBtn = document.getElementById("btn-toggle-lock");
     const locked = isLockFormulasEnabled();
@@ -3307,6 +3327,12 @@ Office.onReady((info) => {
             void refreshClientDropdown();
         });
     }
+    const logoImg = document.getElementById("kf-logo-img");
+    logoImg?.addEventListener("error", () => {
+        if (logoImg.getAttribute("src") !== "kf-icon-32.png") {
+            logoImg.setAttribute("src", "kf-icon-32.png");
+        }
+    });
     // Image Attachment & Scanner Handler
     btnAttachImg?.addEventListener("click", () => {
         inputImgFile?.click();
@@ -3315,6 +3341,15 @@ Office.onReady((info) => {
         const file = inputImgFile.files?.[0];
         if (!file)
             return;
+        const allowedTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+        if (file.type && !allowedTypes.has(file.type)) {
+            inputImgFile.value = "";
+            return appendMessage("error", "Unsupported image format. Please attach PNG, JPG, or WebP.");
+        }
+        if (file.size > 8 * 1024 * 1024) {
+            inputImgFile.value = "";
+            return appendMessage("error", "Screenshot is larger than 8 MB. Please upload a smaller image.");
+        }
         attachedImageMime = file.type || "image/png";
         const reader = new FileReader();
         reader.onload = () => {
@@ -3414,7 +3449,7 @@ Office.onReady((info) => {
         void syncStateToWorkbookSettings();
         renderMemoryPreview();
         refreshStatusBadges();
-        appendMessage("ai", "Adaptive AI workflow memory has been reset.", "Memory Reset");
+        appendMessage("ai", "Saved shorthands and preferences cleared.", "Preferences Reset");
     });
     document.getElementById("btn-open-csv")?.addEventListener("click", () => {
         setSettingsOpen(false);
@@ -3561,6 +3596,9 @@ Office.onReady((info) => {
         const raw = inputCommand.value.trim();
         if (!raw && !attachedImageBase64)
             return;
+        if (raw.length > 12000) {
+            return appendMessage("error", "Message is too long (max 12,000 characters). Please split into smaller batches.");
+        }
         const { key } = getStoredApiKey();
         if (!key) {
             setSettingsOpen(true);
@@ -3577,7 +3615,7 @@ Office.onReady((info) => {
             inputImgFile.value = "";
         imgPreviewBar?.classList.add("hidden");
         btnSend.disabled = true;
-        const loadingEl = appendLoadingMessage(currentImg ? "Scanning screenshot…" : "Thinking & updating ledger…");
+        const loadingEl = appendLoadingMessage(currentImg ? "Scanning screenshot…" : "Updating ledger…");
         try {
             const agent = await parseCommandWithGemini(raw, key, currentImg, currentMime);
             loadingEl?.remove();
