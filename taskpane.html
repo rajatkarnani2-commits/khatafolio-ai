@@ -9,32 +9,43 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- Native Excel-Style Header -->
+    <!-- Native Excel-Style Developer Header -->
     <header class="kf-header">
       <div class="kf-brand">
         <img class="kf-logo-img" src="logo.svg" alt="KhataFolio" onerror="this.onerror=null; this.src='kf-icon-32.png';" />
         <div class="kf-brand-text">
-          <span class="kf-title">KhataFolio</span>
-          <span class="kf-subtitle">Ledger Assistant</span>
+          <div class="kf-title-row">
+            <span class="kf-title">KhataFolio</span>
+            <span class="kf-pro-tag">AI</span>
+          </div>
+          <span class="kf-subtitle">Portfolio &amp; Cash Ledger</span>
         </div>
       </div>
 
       <div class="kf-header-actions">
         <button id="btn-undo" class="icon-btn" type="button" title="Undo Last Entry" aria-label="Undo Last Entry" disabled>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M9 14 4 9l5-5"/>
             <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/>
           </svg>
         </button>
 
-        <button id="btn-toggle-tts" class="icon-btn" type="button" title="Voice Readback" aria-label="Toggle Voice Readback">
+        <button id="btn-toggle-history" class="icon-btn" type="button" aria-expanded="false" title="Show Chat History" aria-label="Show Chat History">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+            <path d="M3 3v5h5"/>
+            <path d="M12 7v5l3 2"/>
+          </svg>
+        </button>
+
+        <button id="btn-toggle-tts" class="icon-btn" type="button" title="Voice Readback (HI / EN / Hinglish)" aria-label="Toggle Voice Readback">
           <span id="tts-icon" class="icon-swap">
-            <svg class="icon-state-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg class="icon-state-off" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
               <line x1="22" y1="9" x2="16" y2="15"/>
               <line x1="16" y1="9" x2="22" y2="15"/>
             </svg>
-            <svg class="icon-state-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg class="icon-state-on" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
               <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
               <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
@@ -44,11 +55,11 @@
 
         <button id="btn-toggle-lock" class="icon-btn" type="button" title="Lock Sheet Formulas" aria-label="Toggle Sheet Formula Lock">
           <span id="lock-icon" class="icon-swap">
-            <svg class="icon-state-off" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg class="icon-state-off" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
               <path d="M7 11V7a5 5 0 0 1 9.9-1"/>
             </svg>
-            <svg class="icon-state-on" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg class="icon-state-on" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
               <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
             </svg>
@@ -56,7 +67,7 @@
         </button>
 
         <button id="btn-toggle-settings" class="icon-btn" type="button" aria-expanded="false" title="Settings &amp; Tools" aria-label="Settings and Tools">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3"/>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
           </svg>
@@ -64,12 +75,14 @@
       </div>
     </header>
 
-    <!-- Quiet Status Strip -->
+    <!-- Quiet Developer Status Strip -->
     <div class="kf-status-bar">
       <div class="status-group">
         <span id="status-excel" class="status-pill status-warn">Connecting…</span>
       </div>
-      <div class="status-group">
+      <div class="status-group status-right">
+        <span id="status-memory" class="status-meta" title="Adaptive workflow habits learned">Memory: 0</span>
+        <span class="status-sep">·</span>
         <span id="status-key" class="status-pill status-warn">No Key</span>
       </div>
     </div>
@@ -79,27 +92,63 @@
       <!-- Activity Feed -->
       <main id="chat-feed" class="kf-chat-feed" aria-live="polite">
         <section class="kf-welcome-card">
-          <div class="welcome-badge">Excel Portfolio Ledger</div>
+          <div class="welcome-top-row">
+            <span class="welcome-badge">Excel Portfolio Agent</span>
+            <button id="btn-show-history-inline" class="history-inline-btn hidden" type="button">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8"/>
+                <path d="M3 3v5h5"/>
+                <path d="M12 7v5l3 2"/>
+              </svg>
+              <span id="history-inline-label">Show History</span>
+            </button>
+          </div>
           <h1 class="welcome-heading">Client Passbook &amp; Holdings</h1>
-          <p class="welcome-subtext">Record trades, cash entries, or scan a broker screenshot in English, Hindi, or Hinglish.</p>
+          <p class="welcome-subtext">Speak or type naturally in <strong>English</strong>, <strong>हिन्दी</strong>, or <strong>Hinglish</strong>. KhataFolio learns your shorthand and keeps your ledgers synced.</p>
 
           <div class="welcome-examples">
-            <span class="examples-label">Try saying</span>
+            <span class="examples-label">Quick start</span>
             <div class="chip-list">
               <button class="chip" type="button" data-template="Ravi deposited 50000">Ravi deposited ₹50,000</button>
-              <button class="chip" type="button" data-template="Buy 20 Reliance at 2950 for Ravi">Buy 20 Reliance @ 2,950 for Ravi</button>
-              <button class="chip" type="button" data-template="How much cash does Ravi have?">How much cash does Ravi have?</button>
+              <button class="chip" type="button" data-template="Ravi ne 20 Reliance 2950 me liye">Ravi ne 20 Reliance 2950 me liye</button>
+              <button class="chip" type="button" data-template="Ravi ka total balance aur profit Hindi me batao">Ravi ka balance aur profit Hindi me batao</button>
             </div>
           </div>
         </section>
       </main>
+
+      <!-- Synced Chat History Overlay Drawer -->
+      <section id="history-drawer" class="kf-drawer hidden" aria-label="Synced Chat History">
+        <div class="drawer-header">
+          <div>
+            <span class="drawer-title">Chat History</span>
+            <p id="history-sync-subtitle" class="drawer-subtitle">Synced across sessions &amp; workbook</p>
+          </div>
+          <button id="btn-close-history" class="close-btn" type="button" aria-label="Close chat history">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+
+        <div class="history-toolbar">
+          <input id="input-history-search" type="search" placeholder="Search history, client, or stock…" autocomplete="off" />
+          <div class="history-toolbar-actions">
+            <button id="btn-restore-history" class="btn-outline btn-sm" type="button" title="Load synced history into main chat feed">Load in Chat</button>
+            <button id="btn-clear-history" class="btn-text-danger" type="button">Clear</button>
+          </div>
+        </div>
+
+        <div id="history-list" class="history-list"></div>
+      </section>
 
       <!-- Clean Overlay Drawer for Settings & Tools -->
       <section id="settings-drawer" class="kf-drawer hidden" aria-label="Settings and Tools">
         <div class="drawer-header">
           <div>
             <span class="drawer-title">Settings &amp; Tools</span>
-            <p class="drawer-subtitle">Configure AI, brokerage rates, and imports</p>
+            <p class="drawer-subtitle">Language, adaptive AI memory, brokerage &amp; imports</p>
           </div>
           <button id="btn-close-settings" class="close-btn" type="button" aria-label="Close settings">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -124,6 +173,28 @@
               </label>
               <button id="btn-clear-key" class="btn-text-danger" type="button">Clear</button>
             </div>
+          </div>
+
+          <!-- Voice & Language Assistant -->
+          <div class="drawer-card">
+            <label class="field-label" for="select-lang-mode">Voice &amp; Reply Language</label>
+            <select id="select-lang-mode" class="select-field select-full">
+              <option value="auto">Auto-Detect (English / हिन्दी / Hinglish)</option>
+              <option value="hinglish">Hinglish (Natural Mixed)</option>
+              <option value="hi">हिन्दी (Hindi)</option>
+              <option value="en">English (India)</option>
+            </select>
+            <p class="card-hint">Shapes voice recognition, AI replies, translation, and spoken voice readback.</p>
+          </div>
+
+          <!-- Adaptive Workflow Memory -->
+          <div class="drawer-card">
+            <div class="card-header-inline">
+              <label class="field-label" style="margin-bottom: 0;">Adaptive AI Memory</label>
+              <button id="btn-clear-memory" class="btn-text-danger" type="button">Reset</button>
+            </div>
+            <p class="card-hint" style="margin-top: 4px;">Automatically learns your client nicknames, stock shorthands, and workflow style.</p>
+            <div id="memory-preview-list" class="memory-preview-list"></div>
           </div>
 
           <!-- Statutory Charges & Brokerage -->
@@ -202,32 +273,43 @@
     <!-- Docked Input Capsule -->
     <footer class="kf-footer">
       <div class="kf-input-capsule">
-        <textarea id="input-command" rows="1" placeholder="Log a trade, deposit, or ask a question…"></textarea>
+        <textarea id="input-command" rows="1" placeholder="Speak or type in English, हिन्दी, or Hinglish…"></textarea>
         <div class="capsule-tools">
           <div class="tools-left">
             <button id="btn-attach-img" class="capsule-btn" type="button" title="Attach Portfolio Screenshot" aria-label="Attach Portfolio Screenshot">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
                 <circle cx="8.5" cy="8.5" r="1.5"/>
                 <polyline points="21 15 16 10 5 21"/>
               </svg>
             </button>
-            <button id="btn-mic" class="capsule-btn" type="button" title="Voice Input" aria-label="Voice Input">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <button id="btn-mic" class="capsule-btn" type="button" title="Voice Input (Hindi / English / Hinglish)" aria-label="Voice Input">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/>
                 <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
                 <line x1="12" y1="19" x2="12" y2="23"/>
                 <line x1="8" y1="23" x2="16" y2="23"/>
               </svg>
             </button>
+            <button id="btn-lang-mode" class="lang-pill-btn" type="button" title="Switch Voice &amp; Reply Language (Auto / Hinglish / Hindi / English)">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10"/>
+                <line x1="2" y1="12" x2="22" y2="12"/>
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+              </svg>
+              <span id="lang-pill-label">Auto</span>
+            </button>
           </div>
-          <button id="btn-send" class="btn-submit" type="button">
-            <span>Send</span>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="12" y1="19" x2="12" y2="5"/>
-              <polyline points="5 12 12 5 19 12"/>
-            </svg>
-          </button>
+          <div class="tools-right">
+            <span class="shortcut-hint">Enter ↵</span>
+            <button id="btn-send" class="btn-submit" type="button">
+              <span>Send</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="12" y1="19" x2="12" y2="5"/>
+                <polyline points="5 12 12 5 19 12"/>
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     </footer>

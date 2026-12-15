@@ -1,9 +1,10 @@
 /* ==========================================================================
-   KhataFolio — Native Excel Green & White Minimalist Interface
+   KhataFolio AI — Developer-Grade Excel Green & White Minimalist Interface
    ========================================================================== */
 
 :root {
   --font-stack: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
 
   /* Excel-Inspired Surfaces & Gradients */
   --bg-app-gradient: linear-gradient(180deg, #ffffff 0%, #f7fbf9 52%, #eef6f1 100%);
@@ -18,10 +19,10 @@
   --border-focus: #107c41;
 
   /* Typography */
-  --text-dark: #18231e;
-  --text-body: #34443d;
-  --text-muted: #607068;
-  --text-faint: #8e9e96;
+  --text-dark: #16221c;
+  --text-body: #32423b;
+  --text-muted: #5d6e66;
+  --text-faint: #8b9b93;
 
   /* Microsoft Excel Brand Greens */
   --excel-green: #107c41;
@@ -87,7 +88,7 @@ body {
   align-items: center;
   justify-content: space-between;
   height: 52px;
-  padding: 0 16px;
+  padding: 0 14px 0 16px;
   background: var(--bg-header-gradient);
   border-top: 2.5px solid var(--excel-green);
   border-bottom: 1px solid var(--border-light);
@@ -98,6 +99,7 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
 .kf-logo-img {
@@ -105,40 +107,63 @@ body {
   height: 26px;
   border-radius: 7px;
   display: block;
+  flex-shrink: 0;
   box-shadow: 0 2px 6px rgba(16, 124, 65, 0.16);
 }
 
 .kf-brand-text {
   display: flex;
   flex-direction: column;
-  line-height: 1.2;
+  line-height: 1.15;
+  min-width: 0;
+}
+
+.kf-title-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .kf-title {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 650;
   letter-spacing: -0.015em;
   color: var(--text-dark);
+}
+
+.kf-pro-tag {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--excel-green);
+  background-color: var(--excel-tint);
+  border: 1px solid var(--excel-tint-border);
+  padding: 1px 5px;
+  border-radius: 4px;
 }
 
 .kf-subtitle {
   font-size: 10.5px;
   font-weight: 500;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .kf-header-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 .icon-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 29px;
+  height: 29px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -183,15 +208,15 @@ body {
 }
 
 /* ==========================================================================
-   Subtle Status Strip
+   Subtle Telemetry Status Strip
    ========================================================================== */
 .kf-status-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 28px;
+  height: 27px;
   padding: 0 16px;
-  background-color: rgba(255, 255, 255, 0.78);
+  background-color: rgba(255, 255, 255, 0.82);
   border-bottom: 1px solid var(--border-color);
   flex-shrink: 0;
 }
@@ -201,10 +226,26 @@ body {
   align-items: center;
 }
 
+.status-right {
+  gap: 6px;
+}
+
+.status-meta {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.status-sep {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
 .status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: 11px;
   font-weight: 500;
   color: var(--text-muted);
@@ -242,7 +283,7 @@ body {
 }
 
 /* ==========================================================================
-   Workspace Container (Holds Feed + Overlay Settings Drawer)
+   Workspace Container (Holds Feed + Overlay Drawers)
    ========================================================================== */
 .kf-workspace {
   position: relative;
@@ -287,21 +328,49 @@ body {
   background: var(--bg-card-gradient);
   border: 1px solid var(--excel-tint-border);
   border-radius: var(--radius-lg);
-  padding: 18px 16px;
+  padding: 16px;
   box-shadow: var(--shadow-soft);
+}
+
+.welcome-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .welcome-badge {
   display: inline-block;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--excel-green);
   background-color: var(--excel-tint);
   padding: 3px 8px;
   border-radius: 999px;
-  margin-bottom: 10px;
+}
+
+.history-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--excel-green-deep);
+  background-color: #ffffff;
+  border: 1px solid var(--excel-tint-border);
+  border-radius: 999px;
+  padding: 3px 9px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.history-inline-btn:hover {
+  background-color: var(--excel-tint);
+  border-color: var(--excel-green);
 }
 
 .welcome-heading {
@@ -309,7 +378,7 @@ body {
   font-weight: 650;
   color: var(--text-dark);
   letter-spacing: -0.01em;
-  margin-bottom: 6px;
+  margin-bottom: 5px;
 }
 
 .welcome-subtext {
@@ -318,18 +387,23 @@ body {
   color: var(--text-muted);
 }
 
+.welcome-subtext strong {
+  color: var(--text-dark);
+  font-weight: 600;
+}
+
 .welcome-examples {
-  margin-top: 16px;
-  padding-top: 14px;
+  margin-top: 14px;
+  padding-top: 12px;
   border-top: 1px solid var(--border-light);
 }
 
 .examples-label {
   display: block;
-  font-size: 10.5px;
-  font-weight: 600;
+  font-size: 10px;
+  font-weight: 650;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   color: var(--text-faint);
   margin-bottom: 8px;
 }
@@ -338,13 +412,13 @@ body {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
+  gap: 7px;
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
-  padding: 7px 12px;
+  padding: 7px 11px;
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -368,11 +442,12 @@ body {
 
 /* Message Bubbles */
 .msg {
-  padding: 11px 14px;
+  position: relative;
+  padding: 11px 14px 9px;
   border-radius: var(--radius-md);
   font-size: 12.5px;
   line-height: 1.55;
-  max-width: 92%;
+  max-width: 93%;
   word-break: break-word;
   white-space: pre-wrap;
   font-variant-numeric: tabular-nums;
@@ -412,6 +487,83 @@ body {
   color: #991b1b;
 }
 
+.msg-title {
+  font-size: 10.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--excel-green);
+  margin-bottom: 4px;
+}
+
+.msg-error .msg-title {
+  color: var(--status-red);
+}
+
+.msg-body {
+  color: inherit;
+}
+
+.msg-body strong {
+  font-weight: 650;
+}
+
+.msg-body code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  background-color: rgba(16, 124, 65, 0.08);
+  color: var(--excel-green-deep);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.msg-user .msg-body code {
+  background-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+.msg-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.msg-time {
+  font-size: 10px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.msg-user .msg-time {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.msg-copy-btn {
+  opacity: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-faint);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 1px 5px;
+  border-radius: 4px;
+  transition: opacity 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.msg:hover .msg-copy-btn,
+.msg-copy-btn:focus-visible {
+  opacity: 1;
+}
+
+.msg-copy-btn:hover {
+  background-color: var(--excel-tint);
+  color: var(--excel-green-deep);
+}
+
 .msg-loading {
   align-self: flex-start;
   display: inline-flex;
@@ -439,25 +591,8 @@ body {
   50% { opacity: 1; transform: scale(1.15); }
 }
 
-.msg-title {
-  font-size: 10.5px;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--excel-green);
-  margin-bottom: 4px;
-}
-
-.msg-error .msg-title {
-  color: var(--status-red);
-}
-
-.msg-body {
-  color: inherit;
-}
-
 /* ==========================================================================
-   Settings & Tools Overlay Drawer (Airy Card Layout)
+   Overlay Drawers (Settings & History)
    ========================================================================== */
 .kf-drawer {
   position: absolute;
@@ -478,7 +613,7 @@ body {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
   padding: 0 2px;
 }
 
@@ -519,7 +654,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding-bottom: 12px;
+  padding-bottom: 14px;
 }
 
 .drawer-card {
@@ -528,6 +663,19 @@ body {
   border-radius: var(--radius-md);
   padding: 14px;
   box-shadow: var(--shadow-soft);
+}
+
+.card-header-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.card-hint {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  margin-top: 6px;
 }
 
 .field-label {
@@ -546,7 +694,8 @@ body {
 
 .input-action-row input,
 .select-field,
-#input-csv-text {
+#input-csv-text,
+#input-history-search {
   flex: 1;
   min-width: 0;
   padding: 8px 10px;
@@ -560,6 +709,10 @@ body {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+.select-full {
+  width: 100%;
+}
+
 #input-csv-text {
   width: 100%;
   resize: vertical;
@@ -569,9 +722,139 @@ body {
 .input-action-row input:focus,
 .select-field:focus,
 #input-csv-text:focus,
+#input-history-search:focus,
 .charge-col input:focus {
   border-color: var(--border-focus);
   box-shadow: var(--shadow-focus);
+}
+
+/* Adaptive Memory List */
+.memory-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.memory-pill {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-body);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-xs);
+  padding: 6px 8px;
+}
+
+.memory-empty {
+  font-size: 11px;
+  color: var(--text-faint);
+  font-style: italic;
+}
+
+/* History Drawer */
+.history-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.history-toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.btn-sm {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-bottom: 12px;
+}
+
+.history-date-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.history-date-label {
+  font-size: 10.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-faint);
+  padding-left: 2px;
+}
+
+.history-item {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  box-shadow: var(--shadow-soft);
+}
+
+.history-item-user {
+  border-left: 3px solid var(--excel-green);
+}
+
+.history-item-error {
+  border-left: 3px solid var(--status-red);
+}
+
+.history-item-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.history-role-tag {
+  font-size: 10px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--excel-green-deep);
+  background-color: var(--excel-tint);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.history-item-error .history-role-tag {
+  color: #991b1b;
+  background-color: #fee2e2;
+}
+
+.history-item-time {
+  font-size: 10px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-item-text {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-body);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.history-empty {
+  text-align: center;
+  padding: 32px 16px;
+  font-size: 12px;
+  color: var(--text-faint);
+  background-color: var(--bg-surface);
+  border: 1px dashed var(--border-color);
+  border-radius: var(--radius-md);
 }
 
 .file-drop-label {
@@ -823,6 +1106,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   margin-top: 8px;
   padding-top: 6px;
   border-top: 1px solid var(--border-light);
@@ -832,6 +1116,24 @@ body {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.tools-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shortcut-hint {
+  font-size: 10px;
+  color: var(--text-faint);
+  user-select: none;
+}
+
+@media (max-width: 310px) {
+  .shortcut-hint {
+    display: none;
+  }
 }
 
 .capsule-btn {
@@ -863,6 +1165,29 @@ body {
   background-color: #fee2e2;
   color: var(--status-red);
   animation: pulse 1.2s infinite;
+}
+
+.lang-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background-color: var(--bg-subtle);
+  color: var(--text-body);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.lang-pill-btn:hover {
+  background-color: var(--excel-tint);
+  border-color: var(--excel-tint-border);
+  color: var(--excel-green-deep);
 }
 
 @keyframes pulse {

@@ -9,6 +9,14 @@ const STORAGE_KEY_SESSION_MODE = "KHATAFOLIO_SESSION_ONLY";
 const STORAGE_KEY_LOCK_MODE = "KHATAFOLIO_LOCK_FORMULAS";
 const STORAGE_KEY_CHARGES = "KHATAFOLIO_CHARGES";
 const STORAGE_KEY_TTS = "KHATAFOLIO_TTS_ENABLED";
+const STORAGE_KEY_LANG = "KHATAFOLIO_LANG_MODE";
+const STORAGE_KEY_HISTORY = "KHATAFOLIO_CHAT_HISTORY";
+const STORAGE_KEY_PROFILE = "KHATAFOLIO_USER_PROFILE";
+const WORKBOOK_SETTING_HISTORY = "KHATAFOLIO_CHAT_HISTORY_V1";
+const WORKBOOK_SETTING_PROFILE = "KHATAFOLIO_USER_PROFILE_V1";
+const MAX_HISTORY_ITEMS = 250;
+const LANG_MODES = ["auto", "hinglish", "hi", "en"];
+const LANG_LABELS = { auto: "Auto", hinglish: "Hinglish", hi: "हिन्दी", en: "EN" };
 const GEMINI_MODELS = [
     "gemini-3.5-flash-lite",
     "gemini-2.5-flash",
@@ -178,18 +186,291 @@ function isTtsEnabled() {
 function setTtsEnabled(enabled) {
     localStorage.setItem(STORAGE_KEY_TTS, enabled ? "true" : "false");
 }
+function getLangMode() {
+    const val = localStorage.getItem(STORAGE_KEY_LANG) || "auto";
+    return LANG_MODES.includes(val) ? val : "auto";
+}
+function setLangMode(mode) {
+    const next = LANG_MODES.includes(mode) ? mode : "auto";
+    localStorage.setItem(STORAGE_KEY_LANG, next);
+    return next;
+}
+function cycleLangMode() {
+    const current = getLangMode();
+    const idx = LANG_MODES.indexOf(current);
+    return setLangMode(LANG_MODES[(idx + 1) % LANG_MODES.length]);
+}
+function containsDevanagari(text) {
+    return /[\u0900-\u097F]/.test(String(text || ""));
+}
 function speakFeedback(text) {
     if (!isTtsEnabled() || !("speechSynthesis" in window))
         return;
     try {
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text.replace(/₹/g, "rupees ").slice(0, 220));
-        utter.lang = "en-IN";
-        utter.rate = 1.05;
+        const isHindiScript = containsDevanagari(text);
+        const mode = getLangMode();
+        const targetLang = isHindiScript || mode === "hi" ? "hi-IN" : "en-IN";
+        const cleaned = String(text || "")
+            .replace(/\*\*/g, "")
+            .replace(/`/g, "")
+            .replace(/₹/g, targetLang === "hi-IN" ? "रुपये " : "rupees ")
+            .slice(0, 260);
+        const utter = new SpeechSynthesisUtterance(cleaned);
+        utter.lang = targetLang;
+        const voices = window.speechSynthesis.getVoices?.() || [];
+        const matchedVoice = voices.find((v) => v.lang?.toLowerCase() === targetLang.toLowerCase()) ||
+            voices.find((v) => v.lang?.toLowerCase().startsWith(targetLang.slice(0, 2).toLowerCase()));
+        if (matchedVoice)
+            utter.voice = matchedVoice;
+        utter.rate = 1.03;
         window.speechSynthesis.speak(utter);
     }
     catch {
         // ignore
+    }
+}
+// ============================================================================
+// Adaptive User Workflow Profile & Synced Chat History
+// ============================================================================
+function buildEmptyUserProfile() {
+    return {
+        preferredLanguage: "auto",
+        clientAliases: {},
+        assetAliases: {},
+        workflowNotes: [],
+        frequentClients: {},
+        totalInteractions: 0,
+        lastUpdated: "",
+    };
+}
+function getUserProfile() {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY_PROFILE);
+        if (raw) {
+            const p = JSON.parse(raw);
+            return {
+                preferredLanguage: typeof p.preferredLanguage === "string" ? p.preferredLanguage : "auto",
+                clientAliases: p.clientAliases && typeof p.clientAliases === "object" ? p.clientAliases : {},
+                assetAliases: p.assetAliases && typeof p.assetAliases === "object" ? p.assetAliases : {},
+                workflowNotes: Array.isArray(p.workflowNotes) ? p.workflowNotes.filter((x) => typeof x === "string") : [],
+                frequentClients: p.frequentClients && typeof p.frequentClients === "object" ? p.frequentClients : {},
+                totalInteractions: Number(p.totalInteractions) || 0,
+                lastUpdated: typeof p.lastUpdated === "string" ? p.lastUpdated : "",
+            };
+        }
+    }
+    catch {
+        // ignore
+    }
+    return buildEmptyUserProfile();
+}
+function saveUserProfile(profile) {
+    profile.lastUpdated = new Date().toISOString();
+    localStorage.setItem(STORAGE_KEY_PROFILE, JSON.stringify(profile));
+}
+function mergeUserProfileUpdates(updates) {
+    if (!updates || typeof updates !== "object")
+        return getUserProfile();
+    const profile = getUserProfile();
+    if (typeof updates.preferredLanguage === "string" && ["auto", "en", "hi", "hinglish"].includes(updates.preferredLanguage)) {
+        profile.preferredLanguage = updates.preferredLanguage;
+    }
+    if (updates.clientAliases && typeof updates.clientAliases === "object") {
+        for (const [k, v] of Object.entries(updates.clientAliases)) {
+            const key = String(k).trim().toLowerCase();
+            const val = String(v).trim();
+            if (key && val)
+                profile.clientAliases[key] = val;
+        }
+        const entries = Object.entries(profile.clientAliases).slice(-25);
+        profile.clientAliases = Object.fromEntries(entries);
+    }
+    if (updates.assetAliases && typeof updates.assetAliases === "object") {
+        for (const [k, v] of Object.entries(updates.assetAliases)) {
+            const key = String(k).trim().toLowerCase();
+            const val = String(v).trim();
+            if (key && val)
+                profile.assetAliases[key] = val;
+        }
+        const entries = Object.entries(profile.assetAliases).slice(-25);
+        profile.assetAliases = Object.fromEntries(entries);
+    }
+    if (Array.isArray(updates.workflowNotes)) {
+        const existingLower = new Set(profile.workflowNotes.map((n) => n.toLowerCase()));
+        for (const note of updates.workflowNotes) {
+            const clean = String(note || "").trim();
+            if (clean && !existingLower.has(clean.toLowerCase())) {
+                profile.workflowNotes.push(clean);
+                existingLower.add(clean.toLowerCase());
+            }
+        }
+        profile.workflowNotes = profile.workflowNotes.slice(-15);
+    }
+    saveUserProfile(profile);
+    return profile;
+}
+function trackOperationWorkflow(cmds) {
+    const profile = getUserProfile();
+    profile.totalInteractions = (profile.totalInteractions || 0) + 1;
+    const touchClient = (name) => {
+        const clean = String(name || "").trim();
+        if (!clean)
+            return;
+        profile.frequentClients[clean] = (profile.frequentClients[clean] || 0) + 1;
+    };
+    for (const cmd of cmds || []) {
+        if (cmd.client)
+            touchClient(cmd.client);
+        if (cmd.fromClient)
+            touchClient(cmd.fromClient);
+        if (cmd.toClient)
+            touchClient(cmd.toClient);
+        if (Array.isArray(cmd.clients))
+            cmd.clients.forEach(touchClient);
+        if (Array.isArray(cmd.allocations))
+            cmd.allocations.forEach((a) => touchClient(a.client));
+    }
+    saveUserProfile(profile);
+}
+function clearUserProfile() {
+    const empty = buildEmptyUserProfile();
+    saveUserProfile(empty);
+    return empty;
+}
+function buildUserProfileContextText() {
+    const p = getUserProfile();
+    const topClients = Object.entries(p.frequentClients)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .map(([name, count]) => `${name} (${count}x)`);
+    return JSON.stringify({
+        selectedLanguageMode: getLangMode(),
+        observedLanguageStyle: p.preferredLanguage,
+        totalInteractions: p.totalInteractions,
+        frequentClients: topClients,
+        learnedClientAliases: p.clientAliases,
+        learnedAssetAliases: p.assetAliases,
+        learnedWorkflowNotes: p.workflowNotes,
+    });
+}
+function loadChatHistory() {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY_HISTORY);
+        if (raw) {
+            const arr = JSON.parse(raw);
+            if (Array.isArray(arr))
+                return arr;
+        }
+    }
+    catch {
+        // ignore
+    }
+    return [];
+}
+function saveChatHistory(items) {
+    const trimmed = items.slice(-MAX_HISTORY_ITEMS);
+    localStorage.setItem(STORAGE_KEY_HISTORY, JSON.stringify(trimmed));
+    return trimmed;
+}
+function recordChatHistoryEntry(kind, text, title) {
+    const items = loadChatHistory();
+    items.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        kind,
+        title: title || "",
+        text: String(text || ""),
+        ts: new Date().toISOString(),
+    });
+    const saved = saveChatHistory(items);
+    void syncStateToWorkbookSettings();
+    return saved;
+}
+function getRecentConversationContextText(limit = 10) {
+    const items = loadChatHistory().slice(-limit);
+    if (items.length === 0)
+        return "No prior conversation history yet.";
+    return items
+        .map((m) => {
+        const role = m.kind === "user" ? "User" : "KhataFolio";
+        const snippet = String(m.text || "").replace(/\s+/g, " ").slice(0, 260);
+        return `${role}: ${snippet}`;
+    })
+        .join("\n");
+}
+let workbookSyncTimer = null;
+async function syncStateToWorkbookSettings() {
+    if (workbookSyncTimer)
+        clearTimeout(workbookSyncTimer);
+    workbookSyncTimer = setTimeout(async () => {
+        try {
+            if (typeof Office === "undefined" || !Office.context?.requirements?.isSetSupported("ExcelApi", "1.4"))
+                return;
+            await Excel.run(async (context) => {
+                const settings = context.workbook.settings;
+                const historySlice = loadChatHistory().slice(-150);
+                settings.add(WORKBOOK_SETTING_HISTORY, JSON.stringify(historySlice));
+                settings.add(WORKBOOK_SETTING_PROFILE, JSON.stringify(getUserProfile()));
+                await context.sync();
+            });
+        }
+        catch {
+            // ignore in preview mode or unsupported hosts
+        }
+    }, 500);
+}
+async function loadAndMergeWorkbookSettingsState() {
+    try {
+        if (typeof Office === "undefined" || !Office.context?.requirements?.isSetSupported("ExcelApi", "1.4"))
+            return false;
+        let mergedAny = false;
+        await Excel.run(async (context) => {
+            const settings = context.workbook.settings;
+            const histSetting = settings.getItemOrNullObject(WORKBOOK_SETTING_HISTORY);
+            const profSetting = settings.getItemOrNullObject(WORKBOOK_SETTING_PROFILE);
+            histSetting.load("value");
+            profSetting.load("value");
+            await context.sync();
+            if (!histSetting.isNullObject && histSetting.value) {
+                try {
+                    const wbHist = JSON.parse(String(histSetting.value));
+                    if (Array.isArray(wbHist) && wbHist.length > 0) {
+                        const localHist = loadChatHistory();
+                        const byId = new Map();
+                        for (const item of [...wbHist, ...localHist]) {
+                            if (item && item.id)
+                                byId.set(item.id, item);
+                        }
+                        const merged = Array.from(byId.values()).sort((a, b) => String(a.ts || "").localeCompare(String(b.ts || "")));
+                        saveChatHistory(merged);
+                        mergedAny = true;
+                    }
+                }
+                catch {
+                    // ignore malformed workbook setting
+                }
+            }
+            if (!profSetting.isNullObject && profSetting.value) {
+                try {
+                    const wbProf = JSON.parse(String(profSetting.value));
+                    if (wbProf && typeof wbProf === "object") {
+                        mergeUserProfileUpdates({
+                            preferredLanguage: wbProf.preferredLanguage,
+                            clientAliases: wbProf.clientAliases,
+                            assetAliases: wbProf.assetAliases,
+                            workflowNotes: wbProf.workflowNotes,
+                        });
+                    }
+                }
+                catch {
+                    // ignore
+                }
+            }
+        });
+        return mergedAny;
+    }
+    catch {
+        return false;
     }
 }
 // ============================================================================
@@ -634,53 +915,82 @@ parts) {
 }
 async function parseCommandWithGemini(rawText, apiKey, imageBase64, imageMime) {
     const liveSnapshot = await getLiveWorkbookContextSnapshot();
-    const systemInstruction = `You are KhataFolio AI — a genuine, smart, conversational Indian Stock Broker Financial Assistant integrated directly with Excel.
-You understand ANY natural human instruction, tone, slang, Hindi, Hinglish, or English speech, broker screenshots, follow-up pronouns ("his", "usne", "same stock", "sell all", "half"), calculations, corrections, and questions.
+    const userProfileJson = buildUserProfileContextText();
+    const recentConvo = getRecentConversationContextText(10);
+    const langMode = getLangMode();
+    const langDirective = langMode === "hi"
+        ? "Respond naturally in Hindi (Devanagari script or clear conversational Hindi) unless the user asks for another language."
+        : langMode === "hinglish"
+            ? "Respond naturally in Hinglish (friendly Indian Romanized Hindi + English mix)."
+            : langMode === "en"
+                ? "Respond clearly in English (Indian financial conventions, ₹)."
+                : "AUTO-DETECT LANGUAGE: Reply in the EXACT same language & script the user used (Hindi Devanagari -> Hindi, Hinglish -> Hinglish, English -> English). If the user asks you to translate something into Hindi, English, or Hinglish, translate accurately.";
+    const systemInstruction = `You are KhataFolio AI — a genuine, smart, adaptive Indian Stock Broker Financial Assistant integrated directly with Excel.
+You understand ANY natural human instruction, tone, voice-to-text transcription quirks, slang, Hindi (Devanagari & Romanized), Hinglish, or English speech, broker screenshots, follow-up pronouns ("his", "usne", "same stock", "uska", "sell all", "half"), translations, calculations, corrections, and questions.
 NEVER act robotic or expect fixed keywords. Think carefully about what the user actually wants to accomplish in their Excel ledger and perform the exact right actions!
+
+LANGUAGE & TRANSLATION RULE:
+${langDirective}
+
+ADAPTED USER WORKFLOW PROFILE (learned from previous sessions — honor these nicknames, shorthands, and habits automatically):
+${userProfileJson}
+
+RECENT CONVERSATION HISTORY (for resolving "that", "translate it", "same stock", "uska", follow-ups):
+${recentConvo}
 
 ${liveSnapshot}
 
-RESPONSE FORMAT (ALWAYS return ONE valid JSON object with these two fields):
+RESPONSE FORMAT (ALWAYS return ONE valid JSON object with these fields):
 {
-  "reply": "Clear, natural, human-friendly response explaining what you understood, calculated (amount paid/received, brokerage, stock left, remaining cash), or answering the user's question in their language/tone.",
-  "operations": [ ...array of zero or more actions to update Excel... ]
+  "reply": "Clear, natural, human-friendly response in the user's language explaining what you understood, calculated, translated, or answered.",
+  "operations": [ ...array of zero or more actions to update Excel... ],
+  "memoryUpdates": {
+    "preferredLanguage": "auto | en | hi | hinglish (optional, only if user states or strongly shows a language preference)",
+    "clientAliases": { "nickname_or_short": "ExactClientSheetName" },
+    "assetAliases": { "user_shorthand": "CANONICAL STOCK NAME" },
+    "workflowNotes": [ "concise 1-sentence habit/preference learned from this interaction (only when genuinely useful)" ]
+  }
 }
 
 SMART REASONING RULES:
 1. HUMANS ARE CLIENTS, INSTRUMENTS ARE ASSETS:
    - Any person's name (Ravi, Rajat, Khushi, Raj, Amit, Suresh, Pooja, etc.) is ALWAYS a client sheet, never an asset.
-   - Strip Hindi/Hinglish particles ("ka", "ki", "ke", "ko", "ne", "se", "me", "pe", "par", "ke liye", "wala") cleanly -> "Ravi ka balance" means client "Ravi".
+   - Check learnedClientAliases above first if the user uses a nickname or shorthand!
+   - Strip Hindi/Hinglish particles ("ka", "ki", "ke", "ko", "ne", "se", "me", "mein", "pe", "par", "ke liye", "wala", "bhai") cleanly -> "Ravi ka balance" means client "Ravi".
    - If multiple clients share a command ("balances of rajat khushi raj is 5000 initially", "buy 50 TVS at 250 each for Ravi and Amit"), emit separate operations/allocations for EACH person!
-   - If the user uses pronouns ("usne", "his", "all his shares", "same price"), resolve them from CURRENT LIVE EXCEL WORKBOOK DATA above!
+   - If the user uses pronouns ("usne", "his", "all his shares", "same price"), resolve them from RECENT CONVERSATION HISTORY and CURRENT LIVE EXCEL WORKBOOK DATA above!
 
-2. SMART TRADE & CASH MATH:
+2. SELF-TRAINING & WORKFLOW MEMORY:
+   - Whenever the user teaches you a preference, corrects you ("mera matlab Rajat tha", "always reply short", "bhai means Amit", "Tamo means Tata Motors"), or demonstrates a consistent habit, capture it concisely inside "memoryUpdates" so you remember it permanently across future sessions.
+   - Do NOT emit redundant or trivial notes on every message—only emit "memoryUpdates" when you actually learn something new and useful about how the user works.
+
+3. SMART TRADE & CASH MATH:
+   - Handle Indian voice/speech numbers naturally ("pachas hazar" = 50000, "ek lakh" = 100000, "dedh lakh" = 150000, "paanch hazar" = 5000).
    - BUY with per-share price OR total paid:
      - "Ravi bought 50 TVS at 250" -> qty: 50, price: 250.
      - "Ravi bought 50 TCS for ₹1,75,000 total" -> qty: 50, totalAmount: 175000 (price auto-calculated as 3500).
    - SELL with explicit qty, percentage/fraction, or "ALL":
      - "Rajat sold 20 Reliance at 3000" -> qty: 20, price: 3000.
-     - "Ravi ne saare TVS 320 me bech diye" / "sell all TVS of Ravi at 320" -> sellMode: "ALL", price: 320 (or resolve exact qty from live holdings!).
+     - "Ravi ne saare TVS 320 me bech diye" / "sell all TVS of Ravi at 320" -> sellMode: "ALL", price: 320.
      - "sell half of Khushi's Tata Motors at 950" -> sellMode: "HALF", sellFraction: 0.5, price: 950.
      - If user mentions specific buy lot ("from the 250 lot" / "jo 250 me liya tha"), set fromBuyPrice: 250.
    - ASSET TYPE IN BRACKETS: Always format assets cleanly with bracketed type:
-     "TVS (Equity Share)", "Tata Motors (Equity Share)", "TVF (Mutual Fund)", "Gold Bees (ETF)", "Nifty 24500 CE (Option)", "Tata Motors FUT (Future)", "SGB (Bond)".
+     "TVS (Equity Share)", "Tata Motors (Equity Share)", "Parag Parikh (Mutual Fund)", "Gold Bees (ETF)", "Nifty 24500 CE (Option)", "Tata Motors FUT (Future)", "SGB (Bond)".
    - INITIAL VS CURRENT BALANCE & DEPOSITS (CRITICAL ACCOUNTING RULE):
-     - If user says "initial balance of ravi is 5000", "opening balance was 5000", "I forgot to tell you his initial cash balance was 5000", "starting cash 5000", "pehle uske paas 5000 the":
+     - If user says "initial balance of ravi is 5000", "opening balance was 5000", "starting cash 5000", "pehle uske paas 5000 the":
        Set operation: "SET_BALANCE", balanceType: "INITIAL", amount: 5000!
-       IMPORTANT: Pass the raw initial amount (e.g. 5000) even if purchases (like ₹3,900) already exist in the ledger! KhataFolio automatically inserts ₹5,000 at the TOP of the ledger BEFORE existing trades and deducts the ₹3,900 purchase cleanly so leftover cash becomes ₹1,100!
-       In your "reply", clearly mention both the opening ₹5,000 and the remaining cash after deducting existing trades (e.g. ₹5,000 - ₹3,900 = ₹1,100).
      - ONLY if user explicitly means current balance remaining RIGHT NOW after all trades ("current cash balance left right now is 5000", "abhi cash 5000 bacha hai"), set balanceType: "CURRENT"!
-     - "ravi deposited 15000" / "50000 aur dale" -> operation: "FUNDS_IN".
+     - "ravi deposited 15000" / "50000 aur dale" / "jama kiye" -> operation: "FUNDS_IN".
      - "ravi withdrew 5000" / "nikale" -> operation: "FUNDS_OUT".
      - "transfer 10000 from Ravi to Rajat" -> operation: "TRANSFER", fromClient: "Ravi", toClient: "Rajat", amount: 10000.
    - CORRECTIONS & EDITS:
      - "actually qty was 60 not 50" / "change last price of Ravi to 260" -> operation: "EDIT_LAST_TX", client: "Ravi", qty: 60 (or price: 260, asset: ..., amount: ...).
      - "remove/cancel/delete last entry of Rajat" -> operation: "DELETE_LAST_TX", client: "Rajat".
      - "delete client sheet Raj" -> operation: "DELETE_CLIENT", client: "Raj".
-   - QUESTIONS & CONVERSATIONAL QUERIES (NO Excel change needed):
-     - If user simply asks a question ("how much profit has Ravi made?", "what stocks does Khushi hold?", "who has highest cash?", "hi", "explain my portfolio"), answer directly and warmly inside "reply" using the live workbook numbers, and set "operations": [] (or a "QUERY" if they explicitly asked to open/switch to a sheet).
+   - QUESTIONS, TRANSLATIONS & CONVERSATIONAL QUERIES (NO Excel change needed):
+     - If user asks a question ("how much profit has Ravi made?", "Hindi me samjhao", "translate last summary to English", "explain my portfolio"), answer directly and warmly inside "reply" using the live workbook numbers and conversation history, and set "operations": [].
 
-3. DATE & TIME RULE:
+4. DATE & TIME RULE:
    - ONLY extract "date" (e.g. "today", "yesterday", "3 days back", "25-Nov-2026") and/or "time" (e.g. "10:30 AM") if the user EXPLICITLY mentions them.
    - If user does NOT mention date or time, omit "date" and "time" completely (leave blank in Excel)!
 
@@ -754,6 +1064,10 @@ SUPPORTED OPERATIONS:
     // Strip optional markdown code fences defensively
     text = text.replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```$/i, "").trim();
     const parsed = JSON.parse(text);
+    if (parsed && parsed.memoryUpdates) {
+        mergeUserProfileUpdates(parsed.memoryUpdates);
+        void syncStateToWorkbookSettings();
+    }
     if (Array.isArray(parsed)) {
         return { reply: "", operations: parsed };
     }
@@ -2584,10 +2898,65 @@ function parseCsvCommands(csvText) {
 // ============================================================================
 // UI Wiring
 // ============================================================================
-function appendMessage(kind, text, title) {
+function formatClockTime(isoStr) {
+    const d = isoStr ? new Date(isoStr) : new Date();
+    if (isNaN(d.getTime()))
+        return "";
+    return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+}
+function formatHistoryDateGroup(isoStr) {
+    const d = isoStr ? new Date(isoStr) : new Date();
+    if (isNaN(d.getTime()))
+        return "Earlier";
+    const now = new Date();
+    const todayStr = now.toDateString();
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    if (d.toDateString() === todayStr)
+        return "Today";
+    if (d.toDateString() === yesterday.toDateString())
+        return "Yesterday";
+    return formatDateToDisplay(d);
+}
+function renderFormattedText(container, rawText) {
+    const text = String(rawText || "");
+    const lines = text.split("\n");
+    lines.forEach((line, lineIdx) => {
+        if (lineIdx > 0)
+            container.appendChild(document.createElement("br"));
+        const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+        let lastIndex = 0;
+        let match;
+        while ((match = tokenRegex.exec(line)) !== null) {
+            if (match.index > lastIndex) {
+                container.appendChild(document.createTextNode(line.slice(lastIndex, match.index)));
+            }
+            const token = match[0];
+            if (token.startsWith("**") && token.endsWith("**")) {
+                const strong = document.createElement("strong");
+                strong.textContent = token.slice(2, -2);
+                container.appendChild(strong);
+            }
+            else if (token.startsWith("`") && token.endsWith("`")) {
+                const code = document.createElement("code");
+                code.textContent = token.slice(1, -1);
+                container.appendChild(code);
+            }
+            lastIndex = tokenRegex.lastIndex;
+        }
+        if (lastIndex < line.length) {
+            container.appendChild(document.createTextNode(line.slice(lastIndex)));
+        }
+    });
+}
+function appendMessage(kind, text, title, options = {}) {
     const feed = document.getElementById("chat-feed");
     if (!feed)
         return;
+    const ts = options.ts || new Date().toISOString();
+    if (!options.skipRecord) {
+        recordChatHistoryEntry(kind, text, title);
+    }
     const card = document.createElement("div");
     card.className = `msg msg-${kind}`;
     if (title) {
@@ -2598,10 +2967,37 @@ function appendMessage(kind, text, title) {
     }
     const bodyEl = document.createElement("div");
     bodyEl.className = "msg-body";
-    bodyEl.textContent = text;
+    renderFormattedText(bodyEl, text);
     card.appendChild(bodyEl);
+    const metaEl = document.createElement("div");
+    metaEl.className = "msg-meta";
+    if (kind !== "user") {
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.className = "msg-copy-btn";
+        copyBtn.textContent = "Copy";
+        copyBtn.addEventListener("click", async () => {
+            try {
+                await navigator.clipboard?.writeText(String(text || ""));
+                copyBtn.textContent = "Copied";
+                setTimeout(() => { copyBtn.textContent = "Copy"; }, 1400);
+            }
+            catch {
+                // ignore
+            }
+        });
+        metaEl.appendChild(copyBtn);
+    }
+    const timeEl = document.createElement("span");
+    timeEl.className = "msg-time";
+    timeEl.textContent = formatClockTime(ts);
+    metaEl.appendChild(timeEl);
+    card.appendChild(metaEl);
     feed.appendChild(card);
     feed.scrollTop = feed.scrollHeight;
+    if (!options.skipRefresh) {
+        refreshHistoryIndicators();
+    }
 }
 function appendLoadingMessage(text = "Updating ledger…") {
     const feed = document.getElementById("chat-feed");
@@ -2625,12 +3021,139 @@ function autoResizeTextarea(textarea) {
     textarea.style.height = "auto";
     textarea.style.height = `${Math.min(textarea.scrollHeight, 88)}px`;
 }
+function refreshHistoryIndicators() {
+    const hist = loadChatHistory();
+    const inlineBtn = document.getElementById("btn-show-history-inline");
+    const inlineLabel = document.getElementById("history-inline-label");
+    if (inlineBtn && inlineLabel) {
+        inlineBtn.classList.toggle("hidden", hist.length === 0);
+        inlineLabel.textContent = `Show History (${hist.length})`;
+    }
+    const subtitle = document.getElementById("history-sync-subtitle");
+    if (subtitle) {
+        subtitle.textContent = hist.length > 0
+            ? `${hist.length} message${hist.length === 1 ? "" : "s"} synced across sessions & workbook`
+            : "Synced across sessions & workbook";
+    }
+}
+function renderMemoryPreview() {
+    const container = document.getElementById("memory-preview-list");
+    if (!container)
+        return;
+    const p = getUserProfile();
+    container.textContent = "";
+    const pills = [];
+    for (const [alias, target] of Object.entries(p.clientAliases)) {
+        pills.push(`Client alias: "${alias}" → ${target}`);
+    }
+    for (const [alias, target] of Object.entries(p.assetAliases)) {
+        pills.push(`Stock shorthand: "${alias}" → ${target}`);
+    }
+    for (const note of p.workflowNotes) {
+        pills.push(note);
+    }
+    if (pills.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "memory-empty";
+        empty.textContent = "No habits learned yet — keep chatting naturally and KhataFolio will adapt.";
+        container.appendChild(empty);
+        return;
+    }
+    for (const text of pills.slice(-8).reverse()) {
+        const item = document.createElement("div");
+        item.className = "memory-pill";
+        item.textContent = text;
+        container.appendChild(item);
+    }
+}
+function renderHistoryDrawer(filterQuery = "") {
+    const listEl = document.getElementById("history-list");
+    if (!listEl)
+        return;
+    refreshHistoryIndicators();
+    const allItems = loadChatHistory();
+    const q = filterQuery.trim().toLowerCase();
+    const filtered = q
+        ? allItems.filter((m) => String(m.text || "").toLowerCase().includes(q) || String(m.title || "").toLowerCase().includes(q))
+        : allItems;
+    listEl.textContent = "";
+    if (filtered.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "history-empty";
+        empty.textContent = q ? `No history matching "${filterQuery}".` : "No synced chat history yet. Start a conversation below!";
+        listEl.appendChild(empty);
+        return;
+    }
+    const groups = new Map();
+    for (const item of filtered.slice().reverse()) {
+        const label = formatHistoryDateGroup(item.ts);
+        if (!groups.has(label))
+            groups.set(label, []);
+        groups.get(label).push(item);
+    }
+    for (const [dateLabel, entries] of groups.entries()) {
+        const groupEl = document.createElement("div");
+        groupEl.className = "history-date-group";
+        const heading = document.createElement("div");
+        heading.className = "history-date-label";
+        heading.textContent = dateLabel;
+        groupEl.appendChild(heading);
+        for (const entry of entries) {
+            const card = document.createElement("div");
+            card.className = `history-item history-item-${entry.kind || "ai"}`;
+            const header = document.createElement("div");
+            header.className = "history-item-header";
+            const roleTag = document.createElement("span");
+            roleTag.className = "history-role-tag";
+            roleTag.textContent = entry.kind === "user"
+                ? "You"
+                : entry.kind === "success"
+                    ? (entry.title || "Ledger")
+                    : entry.kind === "error"
+                        ? (entry.title || "Error")
+                        : (entry.title || "KhataFolio");
+            const timeTag = document.createElement("span");
+            timeTag.className = "history-item-time";
+            timeTag.textContent = formatClockTime(entry.ts);
+            header.appendChild(roleTag);
+            header.appendChild(timeTag);
+            const body = document.createElement("div");
+            body.className = "history-item-text";
+            body.textContent = entry.text;
+            card.appendChild(header);
+            card.appendChild(body);
+            groupEl.appendChild(card);
+        }
+        listEl.appendChild(groupEl);
+    }
+}
+function restoreHistoryToFeed() {
+    const feed = document.getElementById("chat-feed");
+    if (!feed)
+        return;
+    feed.querySelectorAll(".msg").forEach((el) => el.remove());
+    const items = loadChatHistory();
+    for (const item of items) {
+        appendMessage(item.kind || "ai", item.text || "", item.title || "", {
+            skipRecord: true,
+            skipRefresh: true,
+            ts: item.ts,
+        });
+    }
+    refreshHistoryIndicators();
+}
 function refreshStatusBadges() {
     const keyBadge = document.getElementById("status-key");
     const { key, sessionOnly } = getStoredApiKey();
     if (keyBadge) {
         keyBadge.textContent = key ? (sessionOnly ? "Key Ready (Session)" : "Key Ready (Vault)") : "API Key Needed";
         keyBadge.className = `status-pill ${key ? "status-ok" : "status-warn"}`;
+    }
+    const memBadge = document.getElementById("status-memory");
+    if (memBadge) {
+        const p = getUserProfile();
+        const learnedCount = p.workflowNotes.length + Object.keys(p.clientAliases).length + Object.keys(p.assetAliases).length;
+        memBadge.textContent = `Memory: ${learnedCount}`;
     }
     const lockBtn = document.getElementById("btn-toggle-lock");
     const locked = isLockFormulasEnabled();
@@ -2647,6 +3170,14 @@ function refreshStatusBadges() {
     const undoBtn = document.getElementById("btn-undo");
     if (undoBtn)
         undoBtn.disabled = undoStack.length === 0;
+    const mode = getLangMode();
+    const langLabel = document.getElementById("lang-pill-label");
+    if (langLabel)
+        langLabel.textContent = LANG_LABELS[mode] || "Auto";
+    const selectLang = document.getElementById("select-lang-mode");
+    if (selectLang)
+        selectLang.value = mode;
+    refreshHistoryIndicators();
 }
 async function refreshClientDropdown() {
     const select = document.getElementById("select-whatsapp-client");
@@ -2687,16 +3218,23 @@ function setupVoiceInput(textarea) {
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const recognition = new SpeechRecognitionCtor();
-    recognition.lang = "hi-IN";
     recognition.interimResults = false;
     let listening = false;
+    const defaultPlaceholder = textarea.placeholder;
     micBtn.addEventListener("click", () => {
         if (listening) {
             recognition.stop();
             return;
         }
+        const mode = getLangMode();
+        recognition.lang = mode === "en" ? "en-IN" : "hi-IN";
         listening = true;
         micBtn.classList.add("listening");
+        textarea.placeholder = mode === "en"
+            ? "Listening (English)…"
+            : mode === "hi"
+                ? "सुन रहा हूँ (हिन्दी)…"
+                : "Listening (Hindi / Hinglish / EN)…";
         recognition.start();
     });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2704,16 +3242,19 @@ function setupVoiceInput(textarea) {
         const transcript = event?.results?.[0]?.[0]?.transcript || "";
         if (transcript) {
             textarea.value = textarea.value ? `${textarea.value} ${transcript}` : transcript;
+            autoResizeTextarea(textarea);
             textarea.focus();
         }
     };
     recognition.onend = () => {
         listening = false;
         micBtn.classList.remove("listening");
+        textarea.placeholder = defaultPlaceholder;
     };
     recognition.onerror = () => {
         listening = false;
         micBtn.classList.remove("listening");
+        textarea.placeholder = defaultPlaceholder;
     };
 }
 Office.onReady((info) => {
@@ -2723,6 +3264,7 @@ Office.onReady((info) => {
         excelBadge.className = `status-pill ${info.host === Office.HostType.Excel ? "status-ok" : "status-err"}`;
     }
     const settingsDrawer = document.getElementById("settings-drawer");
+    const historyDrawer = document.getElementById("history-drawer");
     const csvDrawer = document.getElementById("csv-drawer");
     const inputKey = document.getElementById("input-api-key");
     const chkSession = document.getElementById("chk-session-only");
@@ -2731,6 +3273,7 @@ Office.onReady((info) => {
     const inputOther = document.getElementById("input-other-pct");
     const inputCommand = document.getElementById("input-command");
     const btnSend = document.getElementById("btn-send");
+    const historySearchInput = document.getElementById("input-history-search");
     // Image scanning elements
     const btnAttachImg = document.getElementById("btn-attach-img");
     const inputImgFile = document.getElementById("input-img-file");
@@ -2751,10 +3294,16 @@ Office.onReady((info) => {
     if (inputOther)
         inputOther.value = String(charges.otherPct);
     refreshStatusBadges();
+    renderMemoryPreview();
     void refreshClientDropdown();
     void registerExcelAutoSyncListeners();
     if (info.host === Office.HostType.Excel) {
-        void autoInitializeWorkbookOnLoad().then(() => {
+        void autoInitializeWorkbookOnLoad().then(async () => {
+            const merged = await loadAndMergeWorkbookSettingsState();
+            if (merged) {
+                refreshStatusBadges();
+                renderMemoryPreview();
+            }
             void refreshClientDropdown();
         });
     }
@@ -2789,20 +3338,83 @@ Office.onReady((info) => {
         imgPreviewBar?.classList.add("hidden");
     });
     const btnToggleSettings = document.getElementById("btn-toggle-settings");
+    const btnToggleHistory = document.getElementById("btn-toggle-history");
     const setSettingsOpen = (open) => {
         csvDrawer?.classList.add("hidden");
+        if (open) {
+            historyDrawer?.classList.add("hidden");
+            btnToggleHistory?.setAttribute("aria-expanded", "false");
+            btnToggleHistory?.classList.remove("active");
+            renderMemoryPreview();
+        }
         settingsDrawer?.classList.toggle("hidden", !open);
         btnToggleSettings?.setAttribute("aria-expanded", String(open));
+        btnToggleSettings?.classList.toggle("active", open);
+    };
+    const setHistoryOpen = (open) => {
+        csvDrawer?.classList.add("hidden");
+        if (open) {
+            settingsDrawer?.classList.add("hidden");
+            btnToggleSettings?.setAttribute("aria-expanded", "false");
+            btnToggleSettings?.classList.remove("active");
+            renderHistoryDrawer(historySearchInput?.value || "");
+        }
+        historyDrawer?.classList.toggle("hidden", !open);
+        btnToggleHistory?.setAttribute("aria-expanded", String(open));
+        btnToggleHistory?.classList.toggle("active", open);
     };
     btnToggleSettings?.addEventListener("click", () => {
         const isCurrentlyHidden = settingsDrawer?.classList.contains("hidden") ?? true;
         setSettingsOpen(isCurrentlyHidden);
     });
+    btnToggleHistory?.addEventListener("click", () => {
+        const isCurrentlyHidden = historyDrawer?.classList.contains("hidden") ?? true;
+        setHistoryOpen(isCurrentlyHidden);
+    });
+    document.getElementById("btn-show-history-inline")?.addEventListener("click", () => setHistoryOpen(true));
     document.getElementById("btn-close-settings")?.addEventListener("click", () => setSettingsOpen(false));
+    document.getElementById("btn-close-history")?.addEventListener("click", () => setHistoryOpen(false));
     document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && settingsDrawer && !settingsDrawer.classList.contains("hidden")) {
-            setSettingsOpen(false);
+        if (e.key === "Escape") {
+            if (settingsDrawer && !settingsDrawer.classList.contains("hidden"))
+                setSettingsOpen(false);
+            if (historyDrawer && !historyDrawer.classList.contains("hidden"))
+                setHistoryOpen(false);
         }
+    });
+    historySearchInput?.addEventListener("input", () => {
+        renderHistoryDrawer(historySearchInput.value);
+    });
+    document.getElementById("btn-restore-history")?.addEventListener("click", () => {
+        restoreHistoryToFeed();
+        setHistoryOpen(false);
+    });
+    document.getElementById("btn-clear-history")?.addEventListener("click", () => {
+        saveChatHistory([]);
+        void syncStateToWorkbookSettings();
+        renderHistoryDrawer("");
+        if (historySearchInput)
+            historySearchInput.value = "";
+        document.getElementById("chat-feed")?.querySelectorAll(".msg").forEach((el) => el.remove());
+        refreshHistoryIndicators();
+    });
+    document.getElementById("btn-lang-mode")?.addEventListener("click", () => {
+        const next = cycleLangMode();
+        refreshStatusBadges();
+        const label = LANG_LABELS[next] || next;
+        appendMessage("ai", `Voice & reply language set to **${label}**.`, "Language", { skipRecord: true });
+    });
+    document.getElementById("select-lang-mode")?.addEventListener("change", (e) => {
+        const target = e.target;
+        setLangMode(target.value);
+        refreshStatusBadges();
+    });
+    document.getElementById("btn-clear-memory")?.addEventListener("click", () => {
+        clearUserProfile();
+        void syncStateToWorkbookSettings();
+        renderMemoryPreview();
+        refreshStatusBadges();
+        appendMessage("ai", "Adaptive AI workflow memory has been reset.", "Memory Reset");
     });
     document.getElementById("btn-open-csv")?.addEventListener("click", () => {
         setSettingsOpen(false);
@@ -2837,7 +3449,7 @@ Office.onReady((info) => {
     document.getElementById("btn-toggle-tts")?.addEventListener("click", () => {
         setTtsEnabled(!isTtsEnabled());
         refreshStatusBadges();
-        appendMessage("ai", `Voice Readback: ${isTtsEnabled() ? "ON" : "OFF"}`);
+        appendMessage("ai", `Voice Readback: **${isTtsEnabled() ? "ON" : "OFF"}**`, undefined, { skipRecord: true });
     });
     document.getElementById("btn-toggle-lock")?.addEventListener("click", async () => {
         const next = !isLockFormulasEnabled();
@@ -2918,7 +3530,10 @@ Office.onReady((info) => {
         setSettingsOpen(false);
         try {
             const res = await executeCommandBatch(cmds);
+            trackOperationWorkflow(cmds);
+            void syncStateToWorkbookSettings();
             refreshStatusBadges();
+            renderMemoryPreview();
             void refreshClientDropdown();
             appendMessage(res.ok ? "success" : "error", res.message, `CSV Import (${cmds.length} rows)`);
             if (res.ok)
@@ -2962,7 +3577,7 @@ Office.onReady((info) => {
             inputImgFile.value = "";
         imgPreviewBar?.classList.add("hidden");
         btnSend.disabled = true;
-        const loadingEl = appendLoadingMessage(currentImg ? "Scanning screenshot…" : "Updating ledger…");
+        const loadingEl = appendLoadingMessage(currentImg ? "Scanning screenshot…" : "Thinking & updating ledger…");
         try {
             const agent = await parseCommandWithGemini(raw, key, currentImg, currentMime);
             loadingEl?.remove();
@@ -2974,7 +3589,12 @@ Office.onReady((info) => {
             }
             else {
                 const res = await executeCommandBatch(cmds);
+                if (res.ok) {
+                    trackOperationWorkflow(cmds);
+                    void syncStateToWorkbookSettings();
+                }
                 refreshStatusBadges();
+                renderMemoryPreview();
                 void refreshClientDropdown();
                 if (res.ok) {
                     const combined = agent.reply && res.message && !res.message.includes(agent.reply)
@@ -2995,6 +3615,8 @@ Office.onReady((info) => {
         }
         finally {
             loadingEl?.remove();
+            refreshStatusBadges();
+            renderMemoryPreview();
             btnSend.disabled = false;
             inputCommand.focus();
         }
